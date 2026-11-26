@@ -374,6 +374,14 @@ impl Renderer {
                 question,
                 answer: Some(answer),
                 ..
+            }) if body.stopped => format!(
+                "Answered {question}: {}, in the agent's place. The run is stopped; it goes on with the answer at continue or step.\n",
+                EventMapper::answer_shown(&answer.value)
+            ),
+            Some(Pending::Ask {
+                question,
+                answer: Some(answer),
+                ..
             }) => format!(
                 "Answered {question}: {}. The run takes it as the agent ends its turn.\n",
                 EventMapper::answer_shown(&answer.value)

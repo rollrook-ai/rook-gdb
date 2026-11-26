@@ -73,7 +73,7 @@ rookrt's own:
 | `breakpoints` | | `breakpoints` as rookrt keeps them (`id`, `target`, `places`, `hits`), `lines` |
 | `addBreakpoint` | `target`: `{"type": "line", "line": 5}`, `{"type": "ask"}`, `{"type": "event", "event": "edit", "pattern": "*.md"}`, `{"type": "watch", "name": "version"}` | as `breakpoints`, with `added` |
 | `removeBreakpoint` | `{"id"}` or `{"line"}` | as `breakpoints` |
-| `answer` | `value` (JSON: `true`, `["a"]`, `"text"`), `why`, `job` | `pending`: what the thread waits on, the answer in it |
+| `answer` | `value` (JSON: `true`, `["a"]`, `"text"`), `why`, `job` | `pending`: what the thread waits on, the answer in it; `stopped`: whether the run is stopped, so it takes the answer as it goes on rather than as the agent ends its turn |
 | `context` | `seq`, or `at` (`FUNCTION:PC` or `FUNCTION:PC#HIT`), or neither for the end | the context at the point, as `rookrt context` prints it ([rookrt's data-flow.md](https://github.com/rollrook-ai/rookrt/blob/main/docs/data-flow.md)) |
 | `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
 | `diff` | `other`, `base` (the served run by default) | the diff, as `rookrt diff` prints it |
@@ -98,6 +98,10 @@ Every other log event is left out; `context` and `inspect` read them.
 ## Stopping at entry
 
 A run started in debug mode stops before its first statement, before its `on start` handlers and its start task: a `stopped` event with reason `entry`, and no line or function, as nothing has run. The agent's turns end with nothing handed until a client goes on, so breakpoints can be set first. A run started with `rookrt run start --no-stop-on-entry`, or with `ROOKRT_STOP_ON_ENTRY=0` in its environment, runs straight on; an `attach` with `stopOnEntry: false` moves a run stopped at entry on, as `continue` would.
+
+## Answering at a stop
+
+`answer` answers the question a thread waits on, or, when the run is stopped before an `ask` and the question has not been put to the agent, that question: rookrt fills it in, writes it `answered` with `by: debugger` and the reason, and leaves the run stopped (`stopped: true`), with no `told` and nothing typed. Going on (`continue`, `next`, `stepIn`, `stepOut`) then runs from the answered question as if the agent had answered it. `fork` takes the debugger's `answer` input as an answer point too; a fork there takes the new answer at the same stop and goes on, its `instruction` the step it then hands.
 
 ## Going on hands the agent a step
 

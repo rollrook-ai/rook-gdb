@@ -354,3 +354,53 @@ fn a_run_started_under_the_debugger_waits_at_entry_for_breakpoints() {
     let stepped = machine.gdb_ok(&["continue", "s1", "--no-type"]);
     assert_has(&stepped, "step: Cut tmp-release and build it.");
 }
+
+#[test]
+fn answer_at_an_ask_breakpoint_goes_on_without_asking_the_agent_and_forks_there() {
+    let machine = Machine::new();
+    let run = machine.start(BREAKPOINTS, "s1");
+    machine.gdb_ok(&["break", "s1", "ask"]);
+    assert_has(&machine.stop("s1").unwrap(), "Cut tmp-release");
+    assert_eq!(machine.stop("s1"), None);
+    assert_eq!(
+        machine.gdb_ok(&["answer", "s1", "yes", "--why", "green on CI"]),
+        "Answered Do the tests pass?: yes, in the agent's place. The run is stopped; it goes on with the answer at continue or step.\n\
+         answered Do the tests pass?: yes, by debugger: green on CI\n"
+    );
+    let continued = machine.gdb_ok(&["continue", "s1", "--no-type"]);
+    assert_has(&continued, "step: Tag the release.");
+    assert!(!continued.contains("question:"));
+    let context = machine.gdb_ok(&["context", "s1"]);
+    assert!(!context.contains("question: Do the tests pass?"));
+    assert_has(
+        &context,
+        "Do the tests pass? -> yes, by debugger: green on CI",
+    );
+    let answer_seq = machine
+        .rookrt(&["events", "--run", &run], "")
+        .stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+        .find(|event| event["input"]["command"]["command"] == "answer")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let forked = machine.gdb_ok(&[
+        "fork",
+        "s1",
+        "--seq",
+        &answer_seq,
+        "--answer",
+        "false",
+        "--run-id",
+        "red-run",
+    ]);
+    assert_has(
+        &forked,
+        &format!("Forked run red-run from {run} at event #{answer_seq}"),
+    );
+    let diff = machine.gdb_ok(&["diff", "s1", "red-run"]);
+    assert_has(&diff, "line 4    debugger answer");
+    assert_has(&diff, "answer no by fork");
+}

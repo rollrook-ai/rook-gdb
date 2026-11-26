@@ -95,19 +95,22 @@ latest:
 
 ## Changing
 
-`set <agent> <name> <value> [--job J]` gives a variable of the innermost task a value, JSON (`"2.4.1"`, `["a", "b"]`) or bare text; `answer <agent> <value> [--why W] [--job J]` answers the question the run waits on in the agent's place: `true` or `yes`, `false` or `no`, `["a", "b"]`, `"text"`.
+`set <agent> <name> <value> [--job J]` gives a variable of the innermost task a value, JSON (`"2.4.1"`, `["a", "b"]`) or bare text; `answer <agent> <value> [--why W] [--job J]` answers a question in the agent's place: `true` or `yes`, `false` or `no`, `["a", "b"]`, `"text"`. Stopped before an `ask` (at `break ask`, a line breakpoint or a step on it), it answers the question the run is about to put, and the agent is never asked: the run stays stopped, records the question as answered by the debugger with your reason, and goes on from there with `continue` or `step`. A question already put to the agent is answered the same way, and the run takes the answer as the agent ends its turn.
 
 ```
 $ rook-gdb set ship version '"2.4.1"'
 version = "2.4.1"
 $ rook-gdb answer ship yes --why "all green"
-Answered Do the tests pass?: yes. The run takes it as the agent ends its turn.
+Answered Do the tests pass?: yes, in the agent's place. The run is stopped; it goes on with the answer at continue or step.
 answered Do the tests pass?: yes, by debugger: all green
+$ rook-gdb continue ship
+step: Tag version 2.4.1.
+Typed it into the agent's pane %7.
 ```
 
 ## Data flow
 
-`context <agent> [--seq N | --at TASK:PC[#HIT]]` shows what the run knew at a point (the end by default): every frame's variables, what the agent was told, each answer with its reason, each command with what it printed. `fork <agent> --seq N (--answer JSON [--why W] | --set NAME=VALUE [--job J]) [--session S] [--run-id ID]` makes a new run that is where the run was at event N, changed, and moved on (an answer is forked at the agent's `answer` input, which `events` and `context` number); `diff <agent> <other run> [--base RUN]` shows where two runs part and what came of it.
+`context <agent> [--seq N | --at TASK:PC[#HIT]]` shows what the run knew at a point (the end by default): every frame's variables, what the agent was told, each answer with its reason, each command with what it printed. `fork <agent> --seq N (--answer JSON [--why W] | --set NAME=VALUE [--job J]) [--session S] [--run-id ID]` makes a new run that is where the run was at event N, changed, and moved on (an answer is forked at its `answer` input, the agent's or the debugger's, which `events` and `context` number; a fork at an answer the debugger gave at a stop goes on from there with the new one and hands back its next step); `diff <agent> <other run> [--base RUN]` shows where two runs part and what came of it.
 
 ```
 $ rook-gdb fork ship --seq 15 --answer '"2.5"' --why "the tag moved" --run-id v25
