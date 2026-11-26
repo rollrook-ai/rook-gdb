@@ -11,5 +11,3 @@ rook-gdb is the RookLang debugger. It stops a playbook's run where you ask (on a
     rook-gdb inspect ship
 
 Every command but `start` names the agent it acts on. See [docs/commands.md](docs/commands.md) for each command and what it prints, [docs/protocol.md](docs/protocol.md) for the debug protocol it speaks to rookrt, and [docs/development.md](docs/development.md) for building and testing.
-
-Pushing a tag `vX.Y.Z` builds `rook-gdb-<target>.tar.gz` for macOS and Linux, arm64 and x86-64, into a GitHub release (`.github/workflows/release.yml`), which rook's setup (rookrt's `host/setup.sh`) installs. Since rookrt and rookcc are private, the workflow reads them with the repository secret `ROLLROOK_READ_TOKEN`, a token that can read both.
