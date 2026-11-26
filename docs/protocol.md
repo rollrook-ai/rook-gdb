@@ -1,0 +1,125 @@
+# The debug protocol, version 1
+
+rook-gdb and rookrt speak a protocol shaped like the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/specification) (DAP): the same envelope, the same framing, DAP's own requests and events for what DAP already has words for, and requests of rookrt's own for what it has not (answering in the agent's place, the context at a point, forking, diffing). A DAP client can attach to rookrt's socket as it is; `rook-gdb dap` adds what an editor needs to find the run. The Rust types are in rookrt's `crates/rookrt-debug` (`protocol.rs`); rookrt's server is `session.rs` and `server.rs` there.
+
+## Where it runs
+
+| Mode | Command | Carries |
+|---|---|---|
+| socket | `rookrt debug-serve --run R` or `--session S` [`--socket PATH`] [`--once`] | DAP framing over a unix socket, `debug/<16 hex digits>.sock` in rookrt's state directory (the digits are the FNV-1a hash of the run id), many connections at once; prints `{"socket": PATH, "run": R}` once listening, and with `--once` stops when its first connection ends |
+| one request | `rookrt debug-request --run R` or `--session S` `--json '<request>'` | one request; prints an exchange (below) |
+| relay | `POST /v1/messages` to roost, kind `caw`, below | one request, carried to the agent's rook, which runs `rookrt debug-request` and hands back its exchange |
+
+Served `--session S`, the server looks up the session's run for each request, so a fork given the session is served as soon as it takes over.
+
+## Messages
+
+A message is DAP's: a request `{"seq", "type": "request", "command", "arguments"}`, a response `{"seq", "type": "response", "request_seq", "success", "command", "message", "body"}`, or an event `{"seq", "type": "event", "event", "body"}`. On the socket each is framed as DAP frames it, `Content-Length: N\r\n\r\n` and N bytes of JSON. A request rookrt refuses gets `success: false` and the reason in `message`.
+
+An **exchange** is what one request gave, in one JSON object: `{"response": {...}, "events": [...]}`, the events those the request caused, after the response. `rookrt debug-request` prints one; a relay carries one back. On the socket the same events follow the response as messages of their own.
+
+Events carry `logSeq`, the event of the run's log they came from. A connection that has sent `attach` is told every event the run writes from then on, whoever's input wrote it, the agent's hooks included; any other connection is told only those its own requests caused. A client without a socket catches up with `events` (below), from the last `logSeq` it saw.
+
+## RookLang on DAP
+
+| DAP | RookLang |
+|---|---|
+| thread | the session's own agent (id 1, `agent`), and each subagent running a job (`job j1 (task)`); ids are rookrt's thread numbers plus one. A job run in turn is frames on the thread that started it. The run stops and goes on as one: `allThreadsStopped` and `allThreadsContinued` are always true |
+| stack frame | a frame of a task or handler, innermost first; `id` is rookrt's frame id, unique in the run; `line`, `column`, `endLine`, `endColumn` the span of its next instruction; `instructionPointerReference` is `FUNCTION:PC`, as `context` takes it; `lineText` the line's source |
+| source | the program's source, carried in the rookbin: `sourceReference` 1, read with `source` |
+| scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, and the frame's `error` and `subject`), `Globals` |
+| variable | a name's value: text quoted (`"2.4"`), a list as JSON, an answer `yes` or `no`, a command `ok, exit 0`, a job `job j1 (done): …`; `type` is the kind. A list's items (`[0]`…), a command's `ok`, `out` and `code`, a job's `status`, `result` and `error` are its parts, read with its `variablesReference` |
+| line breakpoint | `break LINE`: stops before the statements on a line; `setBreakpoints` |
+| exception filter `ask` | `break ask`: stops before every question; `setExceptionBreakpoints` with `filters: ["ask"]` |
+| exception filter `event`, with a condition | `break on EVENT [PATTERN]`: stops before a handler an event sets off; `setExceptionBreakpoints` with `filterOptions: [{"filterId": "event", "condition": "edit CHANGELOG.md"}]`, one per breakpoint |
+| data breakpoint | `watch NAME`: stops after a write of a variable of that name, in any frame; `dataId` is the name; `dataBreakpointInfo`, `setDataBreakpoints` |
+| `stepIn`, `next`, `stepOut`, `continue`, `pause` | `step`, `next`, `finish`, `continue`, `pause` |
+| `setVariable` | `set NAME VALUE` on the innermost frame of a thread, its Locals or Parameters; the value is JSON or bare text |
+| `evaluate` | `print NAME`: a variable, a part (`check.out`, `issues[0]`), a global or a run name, in the frame given, else the innermost frame of the agent's thread, or of `job`'s |
+
+A reference (`variablesReference`) is worked out from the run, not kept, so it means the same on every connection and in `debug-request`, which keeps nothing; a part reference names its variable by its place among its scope's names, so it holds while the run stays stopped, as DAP asks.
+
+The `set…Breakpoints` requests replace every breakpoint of their kind, as DAP's do: those not asked for are removed, those already set kept, the rest set. Each is a debugger input of its own in the run's log. A line with no statement is refused: its breakpoint comes back `verified: false` with the reason.
+
+## Requests
+
+DAP's:
+
+| Request | Arguments | Body |
+|---|---|---|
+| `initialize` | | the capabilities: `supportsConfigurationDoneRequest`, `supportsSetVariable`, `supportsDataBreakpoints`, `supportsEvaluateForHovers`, `supportsExceptionFilterOptions`, `exceptionBreakpointFilters` (`ask`; `event`, which takes a condition); then the `initialized` event |
+| `attach` | (any) | none; the connection is told every event from then on |
+| `launch` | | refused: a debugged session is started with `rook-gdb start` |
+| `configurationDone`, `disconnect` | | none; `disconnect` ends the connection |
+| `threads` | | `threads` |
+| `stackTrace` | `threadId`, `startFrame`, `levels` | `stackFrames`, `totalFrames` |
+| `scopes` | `frameId` | `scopes` |
+| `variables` | `variablesReference` | `variables` |
+| `source` | `sourceReference` | `content`, `mimeType` (`text/x-rooklang`) |
+| `setBreakpoints` | `breakpoints`: `[{"line"}]` | `breakpoints`: `id`, `verified`, `line`, `message` |
+| `setExceptionBreakpoints` | `filters`, `filterOptions` | `breakpoints` |
+| `dataBreakpointInfo` | `name` | `dataId`, `description`, `accessTypes` (`write`), `canPersist` |
+| `setDataBreakpoints` | `breakpoints`: `[{"dataId"}]` | `breakpoints` |
+| `continue`, `next`, `stepIn`, `stepOut` | `threadId` | `allThreadsContinued`, `instruction` (below) |
+| `pause` | `threadId` | none |
+| `setVariable` | `variablesReference`, `name`, `value`; or `variablesReference` 0 and `job`, for the innermost frame of the agent's thread or of `job`'s | `value`, `type`, `variablesReference` |
+| `evaluate` | `expression`, `frameId`, `job` | `result`, `type`, `variablesReference`, and `value` as rookrt keeps it |
+
+rookrt's own:
+
+| Request | Arguments | Body |
+|---|---|---|
+| `inspect` | | `run`: the run as `rookrt status --json` shows it (status, threads with frames and variables, what each waits on, breakpoints, stepping, where it stopped, jobs, its last 40 events); `lines`: the text of each line it names |
+| `breakpoints` | | `breakpoints` as rookrt keeps them (`id`, `target`, `places`, `hits`), `lines` |
+| `addBreakpoint` | `target`: `{"type": "line", "line": 5}`, `{"type": "ask"}`, `{"type": "event", "event": "edit", "pattern": "*.md"}`, `{"type": "watch", "name": "version"}` | as `breakpoints`, with `added` |
+| `removeBreakpoint` | `{"id"}` or `{"line"}` | as `breakpoints` |
+| `answer` | `value` (JSON: `true`, `["a"]`, `"text"`), `why`, `job` | `pending`: what the thread waits on, the answer in it |
+| `context` | `seq`, or `at` (`FUNCTION:PC` or `FUNCTION:PC#HIT`), or neither for the end | the context at the point, as `rookrt context` prints it ([rookrt's data-flow.md](https://github.com/rollrook-ai/rookrt/blob/main/docs/data-flow.md)) |
+| `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
+| `diff` | `other`, `base` (the served run by default) | the diff, as `rookrt diff` prints it |
+| `events` | `afterSeq` | `events` the run wrote after it, as protocol events, and `lastSeq`; with no `afterSeq`, only `lastSeq` |
+
+`addBreakpoint` and `removeBreakpoint` add or remove one breakpoint, so `rook-gdb break`, `watch`, `delete` and `clear` take one round trip each, through roost too; an editor uses DAP's replacing requests.
+
+## Events
+
+| Event | From the log | Body |
+|---|---|---|
+| `stopped` | `paused` | `reason` (`breakpoint`, `data breakpoint`, `step`, `pause`, `entry` for a fork at its point), `description` in rookrt's words (`breakpoint 2`, `watch 3 on version`, `next`), `threadId`, `allThreadsStopped`, `hitBreakpointIds`, `line`, `lineText`, `function` |
+| `continued` | `resumed` | `threadId`, `allThreadsContinued`, `by` |
+| `output` | `told` (`console`: `step: …`, `question: …`), `answered` (`console`), `sh` (`stdout`: `$ command (exit 0)`), `warned` (`important`), `unanswered`, `runtime_error`, `run_failed` (`stderr`) | `category`, `output`, `line`, and `data`: the log event as rookrt wrote it |
+| `terminated` | `finished` (`status: done`; a done run goes on when a handler is set off again), `run_failed` (`failed`) | `status` |
+| `thread` | `job_attached` (`started`), `job_done` (`exited`) | `reason`, `threadId` |
+| `breakpoint` | `breakpoint_set` (`new`), `breakpoint_cleared` (`removed`) | `reason`, `breakpoint` |
+| `initialized` | after `initialize` | |
+
+Every other log event is left out; `context` and `inspect` read them.
+
+## Going on hands the agent a step
+
+A run stopped leaves its agent idle. Going on (`continue`, `next`, `stepIn`, `stepOut`) runs what needs no agent, then either stops again, in the same request (a `stopped` event follows), or hands the agent its next step or question. The response's `instruction` is then `{"text", "threadId", "job"}`: the text to type into the agent's pane, as rook-link typed rook-caw's. **Whoever holds the agent's pane types it**: on a relay the rook does; on this machine rook-gdb types it into the tmux pane whose `@rook-session` option names the run's session, as rook-link would, or prints it when it finds none (see [commands.md](commands.md)). Once the agent ends its turn, its Stop hook moves the run on, and it may stop again; that `stopped` comes to an attached connection, or to `events`.
+
+## Through roost
+
+rook-gdb carries one request to a session's rook as a `caw` message:
+
+```json
+POST /v1/messages
+{"kind": "caw", "to": "<agent id>",
+ "options": {"command": "request", "request": {"seq": 1, "type": "request", "command": "stackTrace", "arguments": {"threadId": 1}}},
+ "actor": {"kind": "agent", "id": "<the sending agent, when one sends it>"}}
+```
+
+and polls `GET /v1/messages/<id>` until the delivery is `delivered`, `failed`, `expired` or `cancelled`, as rook-client's `GdbCommands` does. What each side does:
+
+* **roost** takes `command: "request"` beside rook-gdb's old commands, with `request` an object (at most the delivery's result size), checks it as it checks any `caw` (an agent debugs only a session under rook-gdb), and holds `{"command": "request", "request": …}` for the rook as the delivery's options.
+* **the rook** (rook-link) runs `rookrt debug-request --session <the agent's session> --json '<request>'`, reports the delivery `delivered` with `detail.result` the exchange it printed, and `failed` with `detail.reason` when rookrt exits non-zero (its stderr). When the response's body has an `instruction` for thread 1, it types `instruction.text` into the agent's pane, as it typed rook-caw's `continue`; an instruction for a subagent's thread is not typed: the subagent is handed it when it next ends a turn.
+* **rook-gdb** reads `detail.result` as an exchange.
+
+`rook-gdb start` asks for the session with `{"kind": "spawn", "rook", "text": <prompt>, "options": {"cwd", "harness", "playbook", "debug": true, "name": <agent>}}`: the rook starts the harness with the program in debug mode (`ROOKRT_MODE=debug`), and roost names the agent `<agent>`. Every other command names the agent; rook-gdb finds its id with `GET /v1/resources?kind=agent&q=<name>`, taking the agent whose id or name is exactly that.
+
+The token is read from `~/.config/rook/connect.json` (`$XDG_CONFIG_HOME/rook/connect.json`), as rook connect wrote it, and is never printed.
+
+## Versioning
+
+This is version 1. Requests, arguments, body fields and events are only added; a request is never renamed or given another meaning. A change an old client would misread is a new version of this page.
