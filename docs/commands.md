@@ -46,7 +46,7 @@ A line with no statement is refused: `rook-gdb: no statement is on line 99`.
 
 `step` (into the tasks a statement runs), `next` (over them), `finish` (until this task ends), `continue` (to the next breakpoint), each `<agent> [--wait [SECONDS]] [--no-type]`; `pause <agent>` stops the run before its next statement.
 
-A stopped run leaves its agent idle. Going on either stops again at once (the run needed no agent to get there) or hands the agent a step or a question. On this machine rook-gdb types that into the agent's tmux pane, the one whose `@rook-session` names the run's session, as rook-link does; through roost, the agent's rook types it. With `--no-type`, or with no such pane, rook-gdb prints it for you to hand over. Once the agent ends its turn, the run moves on and may stop again; `--wait` waits for that and prints where.
+A stopped run leaves its agent idle. Going on either stops again at once (the run needed no agent to get there) or hands the agent a step or a question. On this machine rook-gdb types that into the agent's tmux pane, the one rookrt's hooks last saw the run's session in (the `panes/` records in its state directory, which `rookrt answer` reads too); through roost, the agent's rook types it. With `--no-type`, or with no such pane, rook-gdb prints it for you to hand over. Once the agent ends its turn, the run moves on and may stop again; `--wait` waits for that and prints where.
 
 ```
 $ rook-gdb continue ship

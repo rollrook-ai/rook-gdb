@@ -97,7 +97,7 @@ Every other log event is left out; `context` and `inspect` read them.
 
 ## Going on hands the agent a step
 
-A run stopped leaves its agent idle. Going on (`continue`, `next`, `stepIn`, `stepOut`) runs what needs no agent, then either stops again, in the same request (a `stopped` event follows), or hands the agent its next step or question. The response's `instruction` is then `{"text", "threadId", "job"}`: the text to type into the agent's pane, as rook-link typed rook-caw's. **Whoever holds the agent's pane types it**: on a relay the rook does; on this machine rook-gdb types it into the tmux pane whose `@rook-session` option names the run's session, as rook-link would, or prints it when it finds none (see [commands.md](commands.md)). Once the agent ends its turn, its Stop hook moves the run on, and it may stop again; that `stopped` comes to an attached connection, or to `events`.
+A run stopped leaves its agent idle. Going on (`continue`, `next`, `stepIn`, `stepOut`) runs what needs no agent, then either stops again, in the same request (a `stopped` event follows), or hands the agent its next step or question. The response's `instruction` is then `{"text", "threadId", "job"}`: the text to type into the agent's pane, as rook-link typed rook-caw's. **Whoever holds the agent's pane types it**: on a relay the rook does; on this machine rook-gdb types it into the tmux pane rookrt's hooks last saw the run's session in (its `panes/` records), as rook-link would, or prints it when it finds none (see [commands.md](commands.md)). Once the agent ends its turn, its Stop hook moves the run on, and it may stop again; that `stopped` comes to an attached connection, or to `events`.
 
 ## Through roost
 

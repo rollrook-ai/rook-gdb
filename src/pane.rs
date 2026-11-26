@@ -1,10 +1,10 @@
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Types a run's next step into its agent's tmux pane, as rook-link does for a run debugged
-/// through roost: the pane whose `@rook-session` option names the run's session, on the tmux
+/// through roost: the pane rookrt last saw the run's session in (its `panes/` records), on the tmux
 /// server rook-gdb runs under.
 pub struct PaneTyper {
     tmux: PathBuf,
@@ -35,8 +35,8 @@ pub enum PaneError {
 impl PaneTyper {
     /// The environment variable naming the tmux to run, `tmux` on the path by default.
     pub const PANE_TMUX_ENV: &'static str = "ROOK_GDB_TMUX";
-    /// The pane option rook marks an agent's pane with, holding its session id.
-    pub const PANE_SESSION_OPTION: &'static str = "@rook-session";
+    /// Where rookrt notes the session its hooks last saw in each tmux pane, under its state directory.
+    pub const PANE_RECORDS_DIR: &'static str = "panes";
     /// How long the pasted text settles before it is submitted.
     pub const PANE_SETTLE: Duration = Duration::from_millis(300);
 
@@ -48,18 +48,42 @@ impl PaneTyper {
         }
     }
 
-    /// The pane a session's agent runs in.
+    /// The pane a session's agent runs in: one of this tmux server's panes that rookrt's hooks saw the
+    /// session in, as `rookrt answer` finds the session from the pane.
     ///
     /// # Returns
     ///
-    /// The pane's id, or `None` when no pane is marked with the session, or no tmux server runs.
-    pub fn pane_of(&self, session_id: &str) -> Option<String> {
-        let format = format!("#{{pane_id}} #{{{}}}", PaneTyper::PANE_SESSION_OPTION);
-        let listed = self.tmux(&["list-panes", "-a", "-F", &format], None).ok()?;
+    /// The pane's id, or `None` when no pane of this server is noted with the session, or no tmux
+    /// server runs.
+    pub fn pane_of(&self, session_id: &str, state_dir: &Path) -> Option<String> {
+        let listed = self
+            .tmux(
+                &["list-panes", "-a", "-F", "#{socket_path} #{pane_id}"],
+                None,
+            )
+            .ok()?;
         listed.lines().find_map(|line| {
-            let (pane, session) = line.split_once(' ')?;
-            (session.trim() == session_id).then(|| pane.to_string())
+            let (socket, pane) = line.rsplit_once(' ')?;
+            let record = state_dir
+                .join(PaneTyper::PANE_RECORDS_DIR)
+                .join(PaneTyper::record_key(&format!("{socket}{pane}")));
+            let noted = std::fs::read_to_string(record).ok()?;
+            (noted.trim() == session_id).then(|| pane.to_string())
         })
+    }
+
+    /// The file name rookrt keeps a pane's record under: the socket and pane with every character
+    /// but letters, digits, `-`, `_` and `.` made `_`, as rookrt's `RunStore::key_of`.
+    pub fn record_key(name: &str) -> String {
+        name.chars()
+            .map(|character| {
+                if character.is_ascii_alphanumeric() || "-_.".contains(character) {
+                    character
+                } else {
+                    '_'
+                }
+            })
+            .collect()
     }
 
     /// Paste text into a pane and submit it.

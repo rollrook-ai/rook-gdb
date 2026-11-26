@@ -116,9 +116,23 @@ impl Machine {
         self.root.path.join("project")
     }
 
-    /// Mark a pane of the fake tmux as running a session.
+    /// List a pane on the fake tmux, and note it as rookrt's hooks do for the session they saw in it.
     pub fn pane(&self, pane: &str, session: &str) {
-        std::fs::write(self.root.path.join("panes"), format!("{pane} {session}\n")).unwrap();
+        let socket = "/tmp/tmux-501/default";
+        std::fs::write(self.root.path.join("panes"), format!("{socket} {pane}\n")).unwrap();
+        let records = self.state().join("panes");
+        std::fs::create_dir_all(&records).unwrap();
+        let key: String = format!("{socket}{pane}")
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        std::fs::write(records.join(key), format!("{session}\n")).unwrap();
     }
 
     pub fn tmux_log(&self) -> String {

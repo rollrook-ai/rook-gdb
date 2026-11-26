@@ -263,7 +263,8 @@ impl App {
                 }
                 Some(session) => {
                     let typer = PaneTyper::from_env();
-                    match typer.pane_of(&session) {
+                    let state_dir = LocalLink::state_dir(self.options.state_dir.as_deref());
+                    match typer.pane_of(&session, &state_dir) {
                         Some(pane) => match typer.type_into(&pane, &instruction.text) {
                             Ok(()) => {
                                 typed = json!(pane);
