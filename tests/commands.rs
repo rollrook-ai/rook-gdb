@@ -335,3 +335,22 @@ fn an_agent_nowhere_here_and_no_roost_says_so() {
     let refused = machine.gdb(&["inspect", "ship", "--remote", "--local"]);
     assert!(!refused.is_ok);
 }
+
+#[test]
+fn a_run_started_under_the_debugger_waits_at_entry_for_breakpoints() {
+    let machine = Machine::new();
+    machine.start_at_entry(BREAKPOINTS, "s1");
+    assert_eq!(machine.stop("s1"), None);
+    assert_has(
+        &machine.gdb_ok(&["inspect", "s1"]),
+        "debug mode: stopped at entry, before anything has run\n",
+    );
+    machine.gdb_ok(&["break", "s1", "3"]);
+    let continued = machine.gdb_ok(&["continue", "s1", "--no-type"]);
+    assert_has(
+        &continued,
+        "Stopped at breakpoint 1 in release:\n     3    do \"Cut tmp-release and build it.\"\n",
+    );
+    let stepped = machine.gdb_ok(&["continue", "s1", "--no-type"]);
+    assert_has(&stepped, "step: Cut tmp-release and build it.");
+}

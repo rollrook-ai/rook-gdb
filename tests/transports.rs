@@ -242,6 +242,22 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             &started,
             "Started codex on studio under the debugger, in /src/app, as ship (d-",
         );
+        assert_has(
+            &started,
+            "Its program is paused at entry, before its first statement, once the session starts.\nSet breakpoints with rook-gdb break ship ..., then rook-gdb continue ship (or step ship).\n",
+        );
+        let straight = machine.gdb_ok(&[
+            "start",
+            "release",
+            "--name",
+            "ship",
+            "--rook",
+            "studio",
+            "--cwd",
+            "/src/app",
+            "--no-stop-on-entry",
+        ]);
+        assert_has(&straight, "Its program runs straight on;");
         let bad = machine.gdb(&["break", "ship", "99"]);
         assert_eq!(bad.stderr, "rook-gdb: no statement is on line 99\n");
         for ran in [&set, &inspected, &started] {
@@ -261,16 +277,21 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         .find(|body| body["options"]["request"]["command"] == "answer")
         .unwrap();
     assert_eq!(answered["actor"], json!({"kind": "agent", "id": "raven-1"}));
-    let spawned = roost
+    let list_spawned: Vec<&Json> = roost
         .list_posted
         .iter()
-        .find(|body| body["kind"] == "spawn")
-        .unwrap();
+        .filter(|body| body["kind"] == "spawn")
+        .collect();
     assert_eq!(
-        spawned,
-        &json!({"kind": "spawn", "rook": "studio", "text": "Ship 2.4.",
-                "options": {"cwd": "/src/app", "harness": "codex", "playbook": "release",
-                            "debug": true, "name": "ship"}})
+        list_spawned,
+        [
+            &json!({"kind": "spawn", "rook": "studio", "text": "Ship 2.4.",
+                    "options": {"cwd": "/src/app", "harness": "codex", "playbook": "release",
+                                "debug": true, "name": "ship"}}),
+            &json!({"kind": "spawn", "rook": "studio", "text": "",
+                    "options": {"cwd": "/src/app", "harness": "claude", "playbook": "release",
+                                "debug": true, "name": "ship", "stop_on_entry": false}}),
+        ]
     );
 }
 

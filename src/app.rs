@@ -390,6 +390,9 @@ impl App {
                 "name": args.name,
             },
         });
+        if args.no_stop_on_entry {
+            body["options"]["stop_on_entry"] = json!(false);
+        }
         if let Some(actor) = &self.options.as_agent {
             body["actor"] = json!({"kind": "agent", "id": actor});
         }
@@ -409,15 +412,25 @@ impl App {
         if self.options.json {
             return Ok(App::pretty(&done));
         }
-        Ok(format!(
-            "Started {} on {} under the debugger, in {}, as {} ({delivery_id}).\nSet breakpoints with rook-gdb break {} ..., then rook-gdb continue {}.\n",
+        let started = format!(
+            "Started {} on {} under the debugger, in {}, as {} ({delivery_id}).\n",
             args.harness.name(),
             args.rook,
             args.cwd,
             args.name,
-            args.name,
-            args.name
-        ))
+        );
+        let next = if args.no_stop_on_entry {
+            format!(
+                "Its program runs straight on; stop it with rook-gdb break {} ... or rook-gdb pause {}.\n",
+                args.name, args.name
+            )
+        } else {
+            format!(
+                "Its program is paused at entry, before its first statement, once the session starts.\nSet breakpoints with rook-gdb break {} ..., then rook-gdb continue {} (or step {}).\n",
+                args.name, args.name, args.name
+            )
+        };
+        Ok(started + &next)
     }
 
     /// Carry one request through a link, failing when the run refuses it.

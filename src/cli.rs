@@ -206,6 +206,9 @@ pub struct StartArgs {
     /// The harness to start.
     #[arg(long, value_enum, default_value_t = Harness::Claude)]
     pub harness: Harness,
+    /// Run the program straight on, instead of stopping it before its first statement.
+    #[arg(long)]
+    pub no_stop_on_entry: bool,
     /// The session's first prompt.
     pub list_prompt: Vec<String>,
 }

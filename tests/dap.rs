@@ -45,10 +45,8 @@ impl Editor {
     }
 }
 
-#[test]
-fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
-    let machine = Machine::new();
-    machine.start(RELEASE, "s1");
+/// `rook-gdb dap` on a machine, and the editor's end of it.
+fn open_editor(machine: &Machine) -> (std::process::Child, Editor) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rook-gdb"));
     command
         .arg("dap")
@@ -66,12 +64,20 @@ fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
             }
         }
     });
-    let mut editor = Editor {
+    let editor = Editor {
         stdin: child.stdin.take().unwrap(),
         messages,
         seq: 0,
         list_seen: Vec::new(),
     };
+    (child, editor)
+}
+
+#[test]
+fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
+    let machine = Machine::new();
+    machine.start(RELEASE, "s1");
+    let (mut child, mut editor) = open_editor(&machine);
     let initialized = editor.request("initialize", json!({"adapterID": "rooklang"}));
     assert_eq!(initialized["body"]["supportsDataBreakpoints"], true);
     let early = editor.request("threads", Json::Null);
@@ -151,4 +157,31 @@ fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
         .filter(|message| message["event"] == "stopped")
         .count();
     assert_eq!(list_stops, 1, "each event is told once");
+}
+
+#[test]
+fn attach_without_stop_on_entry_moves_a_run_on_from_entry() {
+    let machine = Machine::new();
+    machine.start_at_entry(RELEASE, "s1");
+    assert_eq!(machine.stop("s1"), None);
+    let (mut child, mut editor) = open_editor(&machine);
+    editor.request("initialize", json!({"adapterID": "rooklang"}));
+    let attached = editor.request("attach", json!({"agent": "s1", "stopOnEntry": false}));
+    assert_eq!(attached["success"], true);
+    editor.until(|message| message["event"] == "continued");
+    let output = editor.until(|message| message["event"] == "output");
+    assert!(
+        output["body"]["output"]
+            .as_str()
+            .unwrap()
+            .contains("Cut tmp-release")
+    );
+    editor.request("disconnect", Json::Null);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(
+        machine
+            .stop("s1")
+            .map(|text| text.contains("Do the tests pass?")),
+        Some(true)
+    );
 }

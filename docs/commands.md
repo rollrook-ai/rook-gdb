@@ -13,12 +13,17 @@ Every command but `start` and `dap` names the agent it acts on. rook-gdb looks f
 
 ## Starting
 
-`rook-gdb start <playbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the playbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
+`rook-gdb start <playbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the playbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
+
+The program stops at entry: once the session starts, its run is stopped before its first statement, before any `on start` handler or the start task, so breakpoints can be set before anything runs. The agent works on its first prompt as it would, and is handed nothing until you go on: `continue` runs to the first breakpoint, `step` stops at the first statement. `--no-stop-on-entry` runs the program straight on instead.
 
 ```
 $ rook-gdb start release --name ship --rook studio --cwd /src/app "Ship version 2.4."
 Started claude on studio under the debugger, in /src/app, as ship (d-Qm9x3kTq).
-Set breakpoints with rook-gdb break ship ..., then rook-gdb continue ship.
+Its program is paused at entry, before its first statement, once the session starts.
+Set breakpoints with rook-gdb break ship ..., then rook-gdb continue ship (or step ship).
+$ rook-gdb inspect ship
+run ship-1795688652123 of playbook release, debug mode: stopped at entry, before anything has run
 ```
 
 ## Breakpoints
@@ -125,7 +130,7 @@ time after parting: 192 ms | 0 ms
 
 ## For an editor
 
-`rook-gdb dap` speaks the Debug Adapter Protocol on stdin and stdout. It answers `initialize` itself; `attach` with `{"agent": "<name>"}` finds the run as any command does, on this machine or through roost, and from then every request goes to the run and every event it writes comes back within a second. An editor extension runs it as its debug adapter executable, with an attach configuration naming the agent:
+`rook-gdb dap` speaks the Debug Adapter Protocol on stdin and stdout. It answers `initialize` itself; `attach` with `{"agent": "<name>"}` finds the run as any command does, on this machine or through roost, and from then every request goes to the run and every event it writes comes back within a second. `attach` with `"stopOnEntry": false` also goes on with a run stopped at entry, as `continue` would. An editor extension runs it as its debug adapter executable, with an attach configuration naming the agent:
 
 ```json
 {"type": "rooklang", "request": "attach", "name": "Debug ship", "agent": "ship"}

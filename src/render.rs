@@ -203,7 +203,11 @@ impl Renderer {
                 .as_u64()
                 .map(|id| format!(" {id}"))
                 .unwrap_or_default();
-            let _ = write!(text, " at line {} ({what}{id})", paused.line);
+            if what == "entry" {
+                text.push_str(" at entry, before anything has run");
+            } else {
+                let _ = write!(text, " at line {} ({what}{id})", paused.line);
+            }
         }
         text.push('\n');
         text

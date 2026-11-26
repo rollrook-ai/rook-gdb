@@ -80,17 +80,16 @@ impl<'a> DapAdapter<'a> {
                 }
                 Some(Command::Attach) => {
                     let result = self.attach(&request, attached);
-                    let is_attached = result.is_ok();
-                    DapAdapter::respond(editor, &request, result.map(|()| Json::Null))?;
-                    if is_attached {
-                        DapAdapter::tell(
-                            editor,
-                            vec![EventMessage {
-                                seq: 0,
-                                event: EventName::EVENT_INITIALIZED.to_string(),
-                                body: Json::Null,
-                            }],
-                        )?;
+                    let list_resumed = result.as_ref().ok().cloned();
+                    DapAdapter::respond(editor, &request, result.map(|_| Json::Null))?;
+                    if let Some(list_resumed) = list_resumed {
+                        let mut list_events = vec![EventMessage {
+                            seq: 0,
+                            event: EventName::EVENT_INITIALIZED.to_string(),
+                            body: Json::Null,
+                        }];
+                        list_events.extend(list_resumed);
+                        DapAdapter::tell(editor, list_events)?;
                     }
                 }
                 Some(Command::Disconnect) => {
@@ -103,14 +102,24 @@ impl<'a> DapAdapter<'a> {
         Ok(())
     }
 
-    /// Find the run the editor names and attach to it.
-    fn attach(&self, request: &Request, attached: &Mutex<Option<Attached>>) -> Result<(), String> {
+    /// Find the run the editor names and attach to it; with `stopOnEntry: false`, a run stopped at
+    /// entry goes on, and the events that caused are handed back for the editor.
+    fn attach(
+        &self,
+        request: &Request,
+        attached: &Mutex<Option<Attached>>,
+    ) -> Result<Vec<EventMessage>, String> {
         let agent = request.arguments["agent"]
             .as_str()
             .ok_or("attach names the agent: {\"agent\": \"<name>\"}")?;
         let mut link = self.app.link(agent).map_err(|error| error.to_string())?;
-        App::exchange(link.as_mut(), Command::Attach, Json::Null)
+        let arguments = match request.arguments.get("stopOnEntry") {
+            Some(stop_on_entry) => json!({ "stopOnEntry": stop_on_entry }),
+            None => Json::Null,
+        };
+        let attached_exchange = App::exchange(link.as_mut(), Command::Attach, arguments)
             .map_err(|error| error.to_string())?;
+        let list_resumed = attached_exchange.list_events;
         let last = App::exchange(link.as_mut(), Command::Events, json!({}))
             .map_err(|error| error.to_string())?;
         let told_seq = serde_json::from_value::<EventsBody>(last.response.body)
@@ -118,7 +127,7 @@ impl<'a> DapAdapter<'a> {
         if let Ok(mut slot) = attached.lock() {
             *slot = Some(Attached { link, told_seq });
         }
-        Ok(())
+        Ok(list_resumed)
     }
 
     /// Carry an editor's request to the run and bring back its response and events.

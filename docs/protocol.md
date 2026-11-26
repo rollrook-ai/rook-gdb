@@ -48,7 +48,7 @@ DAP's:
 | Request | Arguments | Body |
 |---|---|---|
 | `initialize` | | the capabilities: `supportsConfigurationDoneRequest`, `supportsSetVariable`, `supportsDataBreakpoints`, `supportsEvaluateForHovers`, `supportsExceptionFilterOptions`, `exceptionBreakpointFilters` (`ask`; `event`, which takes a condition); then the `initialized` event |
-| `attach` | (any) | none; the connection is told every event from then on |
+| `attach` | (any); `stopOnEntry: false` goes on with a run stopped at entry | none, or, when it went on, a `continue`'s body (`allThreadsContinued`, `instruction`) and its events; the connection is told every event from then on |
 | `launch` | | refused: a debugged session is started with `rook-gdb start` |
 | `configurationDone`, `disconnect` | | none; `disconnect` ends the connection |
 | `threads` | | `threads` |
@@ -85,7 +85,7 @@ rookrt's own:
 
 | Event | From the log | Body |
 |---|---|---|
-| `stopped` | `paused` | `reason` (`breakpoint`, `data breakpoint`, `step`, `pause`, `entry` for a fork at its point), `description` in rookrt's words (`breakpoint 2`, `watch 3 on version`, `next`), `threadId`, `allThreadsStopped`, `hitBreakpointIds`, `line`, `lineText`, `function` |
+| `stopped` | `paused` | `reason` (`breakpoint`, `data breakpoint`, `step`, `pause`, `entry` for a run stopped as it starts and for a fork at its point), `description` in rookrt's words (`breakpoint 2`, `watch 3 on version`, `next`, `entry`, `fork`), `threadId`, `allThreadsStopped`, `hitBreakpointIds`, `line`, `lineText`, `function` |
 | `continued` | `resumed` | `threadId`, `allThreadsContinued`, `by` |
 | `output` | `told` (`console`: `step: …`, `question: …`), `answered` (`console`), `sh` (`stdout`: `$ command (exit 0)`), `warned` (`important`), `unanswered`, `runtime_error`, `run_failed` (`stderr`) | `category`, `output`, `line`, and `data`: the log event as rookrt wrote it |
 | `terminated` | `finished` (`status: done`; a done run goes on when a handler is set off again), `run_failed` (`failed`) | `status` |
@@ -94,6 +94,10 @@ rookrt's own:
 | `initialized` | after `initialize` | |
 
 Every other log event is left out; `context` and `inspect` read them.
+
+## Stopping at entry
+
+A run started in debug mode stops before its first statement, before its `on start` handlers and its start task: a `stopped` event with reason `entry`, and no line or function, as nothing has run. The agent's turns end with nothing handed until a client goes on, so breakpoints can be set first. A run started with `rookrt run start --no-stop-on-entry`, or with `ROOKRT_STOP_ON_ENTRY=0` in its environment, runs straight on; an `attach` with `stopOnEntry: false` moves a run stopped at entry on, as `continue` would.
 
 ## Going on hands the agent a step
 
@@ -116,7 +120,7 @@ and polls `GET /v1/messages/<id>` until the delivery is `delivered`, `failed`, `
 * **the rook** (rook-link) runs `rookrt debug-request --session <the agent's session> --json '<request>'`, reports the delivery `delivered` with `detail.result` the exchange it printed, and `failed` with `detail.reason` when rookrt exits non-zero (its stderr). When the response's body has an `instruction` for thread 1, it types `instruction.text` into the agent's pane, as it typed rook-caw's `continue`; an instruction for a subagent's thread is not typed: the subagent is handed it when it next ends a turn.
 * **rook-gdb** reads `detail.result` as an exchange.
 
-`rook-gdb start` asks for the session with `{"kind": "spawn", "rook", "text": <prompt>, "options": {"cwd", "harness", "playbook", "debug": true, "name": <agent>}}`: the rook starts the harness with the program in debug mode (`ROOKRT_MODE=debug`), and roost names the agent `<agent>`. Every other command names the agent; rook-gdb finds its id with `GET /v1/resources?kind=agent&q=<name>`, taking the agent whose id or name is exactly that.
+`rook-gdb start` asks for the session with `{"kind": "spawn", "rook", "text": <prompt>, "options": {"cwd", "harness", "playbook", "debug": true, "name": <agent>}}`, with `"stop_on_entry": false` added for `--no-stop-on-entry`: the rook starts the harness with the program in debug mode (`ROOKRT_MODE=debug`, and `ROOKRT_STOP_ON_ENTRY=0` for the latter), and roost names the agent `<agent>`. Every other command names the agent; rook-gdb finds its id with `GET /v1/resources?kind=agent&q=<name>`, taking the agent whose id or name is exactly that.
 
 The token is read from `~/.config/rook/connect.json` (`$XDG_CONFIG_HOME/rook/connect.json`), as rook connect wrote it, and is never printed.
 

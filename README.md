@@ -1,6 +1,6 @@
 # rook-gdb
 
-rook-gdb is the RookLang debugger. It stops a playbook's run where you ask (on a line, at every `ask`, on an event, when a variable changes), shows where the run is and what it knows, changes it before it goes on, and forks a run at a judgement to compare what the other answer would have done. It debugs runs of [rookrt](https://github.com/rollrook-ai/rookrt) on this machine, or on any rook through roost.
+rook-gdb is the RookLang debugger. It stops a playbook's run where you ask (on a line, at every `ask`, on an event, when a variable changes; a session it starts waits at entry until you have set them), shows where the run is and what it knows, changes it before it goes on, and forks a run at a judgement to compare what the other answer would have done. It debugs runs of [rookrt](https://github.com/rollrook-ai/rookrt) on this machine, or on any rook through roost.
 
 ## Usage
 
