@@ -1,0 +1,500 @@
+use crate::cli::{Command as CliCommand, ForkArgs, InfoWhat, Options, ResumeArgs, StartArgs};
+use crate::link::{Link, LinkError};
+use crate::local::LocalLink;
+use crate::pane::PaneTyper;
+use crate::render::Renderer;
+use crate::roost::{RelayLink, Roost};
+use rookrt_core::{BreakTarget, Context, ForkChange, RunDiff};
+use rookrt_debug::{
+    AnswerBody, BreakpointListBody, Command, EvaluateBody, EventMessage, EventName, EventsBody,
+    Exchange, ForkBody, InspectBody, Request, ResumeBody, SetVariableBody,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value as Json, json};
+use std::fmt::Write;
+use std::time::{Duration, Instant};
+
+/// rook-gdb's commands, carried out on a run through whichever link reaches it.
+pub struct App {
+    options: Options,
+}
+
+/// Why a command failed.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    /// The request did not get to the run.
+    #[error("{0}")]
+    Link(#[from] LinkError),
+    /// The run refused the request.
+    #[error("{0}")]
+    Refused(String),
+    /// The command's arguments do not fit.
+    #[error("{0}")]
+    Usage(String),
+}
+
+impl App {
+    /// How often `--wait` looks for the run's next stop.
+    pub const APP_WAIT_INTERVAL: Duration = Duration::from_millis(500);
+
+    /// The app with the command line's options.
+    pub fn new(options: Options) -> App {
+        App { options }
+    }
+
+    /// Carry out a command.
+    ///
+    /// # Returns
+    ///
+    /// What to print.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError`] for the command to report.
+    pub fn run(&self, command: CliCommand) -> Result<String, AppError> {
+        match command {
+            CliCommand::Start(args) => self.start(&args),
+            CliCommand::Break { agent, list_words } => {
+                let target = App::break_target(&list_words)?;
+                self.add_breakpoint(&agent, target)
+            }
+            CliCommand::Watch { agent, name } => {
+                self.add_breakpoint(&agent, BreakTarget::Watch { name })
+            }
+            CliCommand::Info {
+                what: InfoWhat::Breakpoints,
+                agent,
+            } => self.show(&agent, Command::Breakpoints, Json::Null, |body| {
+                Ok(Renderer::breakpoint_list(&App::body::<BreakpointListBody>(
+                    body,
+                )?))
+            }),
+            CliCommand::Delete { agent, id } => self.show(
+                &agent,
+                Command::RemoveBreakpoint,
+                json!({ "id": id }),
+                |_| Ok(format!("Deleted breakpoint {id}.\n")),
+            ),
+            CliCommand::Clear { agent, line } => self.show(
+                &agent,
+                Command::RemoveBreakpoint,
+                json!({ "line": line }),
+                |_| Ok(format!("Cleared the breakpoints on line {line}.\n")),
+            ),
+            CliCommand::Step(args) => self.resume(&args, Command::StepIn),
+            CliCommand::Next(args) => self.resume(&args, Command::Next),
+            CliCommand::Finish(args) => self.resume(&args, Command::StepOut),
+            CliCommand::Continue(args) => self.resume(&args, Command::Continue),
+            CliCommand::Pause { agent } => {
+                self.show(&agent, Command::Pause, json!({ "threadId": 1 }), |_| {
+                    Ok("The run stops before its next statement.\n".to_string())
+                })
+            }
+            CliCommand::Print { agent, name, job } => self.show(
+                &agent,
+                Command::Evaluate,
+                json!({ "expression": name, "job": job }),
+                |body| {
+                    let evaluated: EvaluateBody = App::body(body)?;
+                    Ok(format!("{name} = {}\n", evaluated.result))
+                },
+            ),
+            CliCommand::Backtrace { agent, job } => {
+                self.show(&agent, Command::Inspect, Json::Null, |body| {
+                    let inspected: InspectBody = App::body(body)?;
+                    let thread = inspected
+                        .run
+                        .list_threads
+                        .iter()
+                        .find(|thread| thread.job == job)
+                        .ok_or_else(|| {
+                            AppError::Refused(format!(
+                                "no subagent runs job {}",
+                                job.clone().unwrap_or_default()
+                            ))
+                        })?;
+                    if thread.list_frames.is_empty() {
+                        return Ok("Nothing is running.\n".to_string());
+                    }
+                    Ok(Renderer::frames(
+                        &thread.list_frames,
+                        &inspected.map_lines,
+                        "",
+                    ))
+                })
+            }
+            CliCommand::Inspect { agent } => {
+                self.show(&agent, Command::Inspect, Json::Null, |body| {
+                    Ok(Renderer::inspection(&App::body::<InspectBody>(body)?))
+                })
+            }
+            CliCommand::Set {
+                agent,
+                name,
+                value,
+                job,
+            } => self.show(
+                &agent,
+                Command::SetVariable,
+                json!({ "variablesReference": 0, "name": name, "value": value, "job": job }),
+                |body| {
+                    let set: SetVariableBody = App::body(body)?;
+                    Ok(format!("{name} = {}\n", set.value))
+                },
+            ),
+            CliCommand::Answer {
+                agent,
+                value,
+                why,
+                job,
+            } => self.show(
+                &agent,
+                Command::Answer,
+                json!({ "value": App::answer_value(&value), "why": why, "job": job }),
+                |body| Ok(Renderer::answered(&App::body::<AnswerBody>(body)?)),
+            ),
+            CliCommand::Context { agent, seq, at } => self.show(
+                &agent,
+                Command::Context,
+                json!({ "seq": seq, "at": at }),
+                |body| Ok(Renderer::context(&App::body::<Context>(body)?)),
+            ),
+            CliCommand::Fork(args) => self.fork(&args),
+            CliCommand::Diff { agent, other, base } => self.show(
+                &agent,
+                Command::Diff,
+                json!({ "other": other, "base": base }),
+                |body| Ok(Renderer::diff(&App::body::<RunDiff>(body)?)),
+            ),
+            CliCommand::Events { agent, after } => self.show(
+                &agent,
+                Command::Events,
+                json!({ "afterSeq": after }),
+                |body| {
+                    let events: EventsBody = App::body(body)?;
+                    let mut text = String::new();
+                    for event in &events.list_events {
+                        let _ = writeln!(text, "{}", App::event_line(event));
+                    }
+                    Ok(text)
+                },
+            ),
+        }
+    }
+
+    /// The link to the run an agent names: a session or run kept on this machine, else the agent
+    /// on roost.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::Usage`] when `--local` finds nothing here, and the errors of reaching roost.
+    pub fn link(&self, agent: &str) -> Result<Box<dyn Link + Send>, AppError> {
+        let state_dir = LocalLink::state_dir(self.options.state_dir.as_deref());
+        if !self.options.remote
+            && let Some(link) = LocalLink::find(&self.options.rookrt, &state_dir, agent)
+        {
+            return Ok(Box::new(link));
+        }
+        if self.options.local {
+            return Err(AppError::Usage(format!(
+                "no session or run {agent} is kept in {}",
+                state_dir.display()
+            )));
+        }
+        let relay = RelayLink::new(Roost::load()?, agent)?
+            .with_actor(self.options.as_agent.clone())
+            .with_timeout(Duration::from_secs(self.options.timeout));
+        Ok(Box::new(relay))
+    }
+
+    /// Carry out one request and print its body, through `render`, or as JSON with `--json`.
+    fn show(
+        &self,
+        agent: &str,
+        command: Command,
+        arguments: Json,
+        render: impl FnOnce(&Json) -> Result<String, AppError>,
+    ) -> Result<String, AppError> {
+        let mut link = self.link(agent)?;
+        let exchange = App::exchange(link.as_mut(), command, arguments)?;
+        if self.options.json {
+            return Ok(App::pretty(&json!({
+                "body": exchange.response.body,
+                "events": exchange.list_events,
+            })));
+        }
+        let mut text = render(&exchange.response.body)?;
+        let shown = Renderer::events(&exchange.list_events);
+        if command != Command::Breakpoints {
+            text.push_str(&shown);
+        }
+        Ok(text)
+    }
+
+    fn add_breakpoint(&self, agent: &str, target: BreakTarget) -> Result<String, AppError> {
+        self.show(
+            agent,
+            Command::AddBreakpoint,
+            json!({ "target": target }),
+            |body| Ok(Renderer::added(&App::body::<BreakpointListBody>(body)?)),
+        )
+    }
+
+    /// Move the run on, type what it hands the agent into the agent's pane when the run is on this
+    /// machine, and with `--wait` wait for it to stop again.
+    fn resume(&self, args: &ResumeArgs, command: Command) -> Result<String, AppError> {
+        let mut link = self.link(&args.agent)?;
+        let exchange = App::exchange(link.as_mut(), command, json!({ "threadId": 1 }))?;
+        let resumed: ResumeBody = App::body(&exchange.response.body)?;
+        let mut list_events = exchange.list_events;
+        let mut typed = Json::Null;
+        let mut text = String::new();
+        if let Some(instruction) = resumed
+            .instruction
+            .as_ref()
+            .filter(|instruction| instruction.thread_id == 1)
+        {
+            match link.local_session() {
+                Some(_) if args.no_type => {
+                    let _ = writeln!(text, "Hand the agent this:\n{}", instruction.text);
+                }
+                Some(session) => {
+                    let typer = PaneTyper::from_env();
+                    match typer.pane_of(&session) {
+                        Some(pane) => match typer.type_into(&pane, &instruction.text) {
+                            Ok(()) => {
+                                typed = json!(pane);
+                                let _ = writeln!(text, "Typed it into the agent's pane {pane}.");
+                            }
+                            Err(error) => {
+                                let _ = writeln!(
+                                    text,
+                                    "Could not type it into pane {pane} ({error}); hand the agent this:\n{}",
+                                    instruction.text
+                                );
+                            }
+                        },
+                        None => {
+                            let _ = writeln!(
+                                text,
+                                "No tmux pane runs session {session}; hand the agent this:\n{}",
+                                instruction.text
+                            );
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(seconds) = args.wait {
+            let is_ended = |list_events: &[EventMessage]| {
+                list_events.iter().any(|event| {
+                    event.event == EventName::EVENT_STOPPED
+                        || event.event == EventName::EVENT_TERMINATED
+                })
+            };
+            let deadline = Instant::now() + Duration::from_secs(seconds);
+            let mut after_seq = list_events
+                .iter()
+                .filter_map(EventMessage::log_seq)
+                .max()
+                .unwrap_or(0);
+            if after_seq == 0 {
+                let last: EventsBody = App::body(
+                    &App::exchange(link.as_mut(), Command::Events, json!({}))?
+                        .response
+                        .body,
+                )?;
+                after_seq = last.last_seq;
+            }
+            while !is_ended(&list_events) && Instant::now() < deadline {
+                std::thread::sleep(App::APP_WAIT_INTERVAL);
+                let caught_up: EventsBody = App::body(
+                    &App::exchange(
+                        link.as_mut(),
+                        Command::Events,
+                        json!({ "afterSeq": after_seq }),
+                    )?
+                    .response
+                    .body,
+                )?;
+                after_seq = caught_up.last_seq.max(after_seq);
+                list_events.extend(caught_up.list_events);
+            }
+            if !is_ended(&list_events) {
+                text.push_str("Still running; it has not stopped again yet.\n");
+            }
+        }
+        if self.options.json {
+            return Ok(App::pretty(&json!({
+                "body": resumed,
+                "events": list_events,
+                "typed_into": typed,
+            })));
+        }
+        let mut shown = Renderer::events(&list_events);
+        if shown.is_empty() && resumed.instruction.is_none() {
+            shown = "Nothing to go on from: the run is not stopped.\n".to_string();
+        }
+        Ok(shown + &text)
+    }
+
+    fn fork(&self, args: &ForkArgs) -> Result<String, AppError> {
+        let change = match (&args.answer, &args.set) {
+            (Some(answer), _) => ForkChange::Answer {
+                value: App::answer_value(answer),
+                why: args.why.clone(),
+            },
+            (None, Some(set)) => {
+                let (name, value) = set
+                    .split_once('=')
+                    .ok_or_else(|| AppError::Usage("--set takes NAME=VALUE".to_string()))?;
+                ForkChange::Variable {
+                    name: name.to_string(),
+                    value: App::json_or_text(value),
+                    job: args.job.clone(),
+                }
+            }
+            (None, None) => ForkChange::Nothing,
+        };
+        let seq = args.seq;
+        self.show(
+            &args.agent,
+            Command::Fork,
+            json!({
+                "seq": seq,
+                "change": change,
+                "session": args.session,
+                "runId": args.run_id,
+            }),
+            |body| Ok(Renderer::forked(&App::body::<ForkBody>(body)?, seq)),
+        )
+    }
+
+    /// Ask a rook, through roost, to start a session under the debugger as a named agent.
+    fn start(&self, args: &StartArgs) -> Result<String, AppError> {
+        let roost = Roost::load()?;
+        let mut body = json!({
+            "kind": "spawn",
+            "rook": args.rook,
+            "text": args.list_prompt.join(" "),
+            "options": {
+                "cwd": args.cwd,
+                "harness": args.harness.name(),
+                "playbook": args.playbook,
+                "debug": true,
+                "name": args.name,
+            },
+        });
+        if let Some(actor) = &self.options.as_agent {
+            body["actor"] = json!({"kind": "agent", "id": actor});
+        }
+        let sent = roost.request("POST", "/v1/messages", Some(&body))?;
+        let delivery_id = sent["id"].as_str().unwrap_or_default().to_string();
+        let done = roost.wait_delivery(&delivery_id, Duration::from_secs(self.options.timeout))?;
+        let status = done["status"].as_str().unwrap_or_default();
+        if status != "delivered" {
+            return Err(AppError::Link(LinkError::Undelivered {
+                status: status.to_string(),
+                reason: done["detail"]["reason"]
+                    .as_str()
+                    .unwrap_or("no reason given")
+                    .to_string(),
+            }));
+        }
+        if self.options.json {
+            return Ok(App::pretty(&done));
+        }
+        Ok(format!(
+            "Started {} on {} under the debugger, in {}, as {} ({delivery_id}).\nSet breakpoints with rook-gdb break {} ..., then rook-gdb continue {}.\n",
+            args.harness.name(),
+            args.rook,
+            args.cwd,
+            args.name,
+            args.name,
+            args.name
+        ))
+    }
+
+    /// Carry one request through a link, failing when the run refuses it.
+    pub fn exchange(
+        link: &mut dyn Link,
+        command: Command,
+        arguments: Json,
+    ) -> Result<Exchange, AppError> {
+        let exchange = link.exchange(&Request::new(1, command, arguments))?;
+        if !exchange.response.success {
+            return Err(AppError::Refused(
+                exchange
+                    .response
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| format!("{} was refused", command.name())),
+            ));
+        }
+        Ok(exchange)
+    }
+
+    fn break_target(list_words: &[String]) -> Result<BreakTarget, AppError> {
+        let words: Vec<&str> = list_words.iter().map(String::as_str).collect();
+        match words.as_slice() {
+            ["ask"] => Ok(BreakTarget::Ask),
+            ["on", event, rest @ ..] => serde_json::from_value(json!({
+                "type": "event",
+                "event": event,
+                "pattern": rest.first(),
+            }))
+            .map_err(|_| {
+                AppError::Usage(format!(
+                    "no event {event}: start, edit, command, prompt or idle"
+                ))
+            }),
+            [line] => line
+                .parse::<usize>()
+                .map(|line| BreakTarget::Line { line })
+                .map_err(|_| AppError::Usage(format!("not a line, ask or on EVENT: {line}"))),
+            _ => Err(AppError::Usage(
+                "break takes LINE, ask, or on EVENT [PATTERN]".to_string(),
+            )),
+        }
+    }
+
+    fn answer_value(text: &str) -> Json {
+        match text {
+            "yes" => json!(true),
+            "no" => json!(false),
+            _ => App::json_or_text(text),
+        }
+    }
+
+    fn json_or_text(text: &str) -> Json {
+        serde_json::from_str(text).unwrap_or_else(|_| json!(text))
+    }
+
+    fn event_line(event: &EventMessage) -> String {
+        let shown = Renderer::events(std::slice::from_ref(event));
+        let seq = event
+            .log_seq()
+            .map(|seq| format!("#{seq:<5}"))
+            .unwrap_or_default();
+        let shown = shown.trim_end();
+        if shown.is_empty() {
+            format!("{seq}{}", event.event)
+        } else {
+            format!("{seq}{shown}")
+        }
+    }
+
+    fn body<T: DeserializeOwned>(body: &Json) -> Result<T, AppError> {
+        serde_json::from_value(body.clone())
+            .map_err(|error| AppError::Link(LinkError::Unreadable(error)))
+    }
+
+    /// JSON as printed, ending in a newline.
+    pub fn pretty(value: &Json) -> String {
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(value).unwrap_or_default()
+        )
+    }
+}

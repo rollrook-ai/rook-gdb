@@ -1,0 +1,3 @@
+[net]
+# rookrt and rookcc are private repositories; let git use its own credentials
+git-fetch-with-cli = true

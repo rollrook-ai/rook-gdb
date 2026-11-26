@@ -1,0 +1,268 @@
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+/// The RookLang debugger: stop a playbook's run, see where it is and what it knows, change it,
+/// and fork and compare runs, on this machine or on any rook roost reaches.
+#[derive(Debug, Parser)]
+#[command(name = "rook-gdb", version)]
+pub struct Cli {
+    /// How the commands reach the run.
+    #[command(flatten)]
+    pub options: Options,
+    /// What to do.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// How the commands reach the run, and how they print.
+#[derive(Debug, Args, Clone)]
+pub struct Options {
+    /// Print what the run gave as JSON: the response's body and the events.
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// rookrt's state directory for runs on this machine; else `ROOKRT_STATE_DIR`, else
+    /// `~/.local/state/rookrt`.
+    #[arg(long, global = true)]
+    pub state_dir: Option<PathBuf>,
+    /// The rookrt to run for runs on this machine.
+    #[arg(long, global = true, env = "ROOK_GDB_ROOKRT", default_value = "rookrt")]
+    pub rookrt: PathBuf,
+    /// Only look for the run on this machine.
+    #[arg(long, global = true, conflicts_with = "remote")]
+    pub local: bool,
+    /// Only reach the run through roost.
+    #[arg(long, global = true)]
+    pub remote: bool,
+    /// The agent sending the commands through roost, as Raven; else `ROOK_AGENT_ID`.
+    #[arg(long, global = true, env = "ROOK_AGENT_ID")]
+    pub as_agent: Option<String>,
+    /// How long to wait for the agent's rook, in seconds.
+    #[arg(long, global = true, default_value_t = 60)]
+    pub timeout: u64,
+}
+
+/// A command. Every command but `start` names the agent it acts on: its name or id on
+/// roost, or here, a session or run rookrt keeps.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Start a session on a rook under the debugger, as an agent of a name.
+    Start(StartArgs),
+    /// Set a breakpoint: `LINE`, `ask`, or `on EVENT [PATTERN]`.
+    Break {
+        /// The agent.
+        agent: String,
+        /// What to stop on.
+        #[arg(num_args = 1..=3, required = true)]
+        list_words: Vec<String>,
+    },
+    /// Stop after a variable is written.
+    Watch {
+        /// The agent.
+        agent: String,
+        /// The variable.
+        name: String,
+    },
+    /// Show something about the run: `info breakpoints`.
+    Info {
+        /// What to show.
+        what: InfoWhat,
+        /// The agent.
+        agent: String,
+    },
+    /// Remove a breakpoint by its number.
+    Delete {
+        /// The agent.
+        agent: String,
+        /// The breakpoint's number.
+        id: usize,
+    },
+    /// Remove the breakpoints on a line.
+    Clear {
+        /// The agent.
+        agent: String,
+        /// The line.
+        line: usize,
+    },
+    /// Go on to the next statement, into the tasks it runs.
+    Step(ResumeArgs),
+    /// Go on to the next statement of this task, over the tasks it runs.
+    Next(ResumeArgs),
+    /// Go on until this task ends.
+    Finish(ResumeArgs),
+    /// Go on to the next breakpoint.
+    Continue(ResumeArgs),
+    /// Stop at the next statement.
+    Pause {
+        /// The agent.
+        agent: String,
+    },
+    /// Show a variable, a global, or `error`, `subject`, `agent.model`, `agent.harness`.
+    Print {
+        /// The agent.
+        agent: String,
+        /// The name; a part as `check.out` or `issues[0]`.
+        name: String,
+        /// Read it in this job's subagent.
+        #[arg(long)]
+        job: Option<String>,
+    },
+    /// Show the tasks that led to where the run is, innermost first, with their variables.
+    Backtrace {
+        /// The agent.
+        agent: String,
+        /// Show this job's subagent.
+        #[arg(long)]
+        job: Option<String>,
+    },
+    /// Show everything: where the run is, every frame's variables, what it waits on, the
+    /// breakpoints, the jobs and the latest of its trace.
+    Inspect {
+        /// The agent.
+        agent: String,
+    },
+    /// Give a variable of the innermost task a value: JSON (`"2.4.1"`, `["a"]`) or bare text.
+    Set {
+        /// The agent.
+        agent: String,
+        /// The variable.
+        name: String,
+        /// Its value.
+        value: String,
+        /// Set it in this job's subagent.
+        #[arg(long)]
+        job: Option<String>,
+    },
+    /// Answer the question the run waits on, in the agent's place: `true`, `["a", "b"]`, `"text"`.
+    Answer {
+        /// The agent.
+        agent: String,
+        /// The answer, as JSON; `yes` and `no` as true and false.
+        value: String,
+        /// Why.
+        #[arg(long)]
+        why: Option<String>,
+        /// Answer the question of this job's subagent.
+        #[arg(long)]
+        job: Option<String>,
+    },
+    /// Show the context at a point of the run: every variable, what the agent was told, each
+    /// answer with its reason, each command with what it printed.
+    Context {
+        /// The agent.
+        agent: String,
+        /// Just after this event.
+        #[arg(long, conflicts_with = "at")]
+        seq: Option<u64>,
+        /// Just after the run was at an instruction: `TASK:PC` or `TASK:PC#HIT`.
+        #[arg(long)]
+        at: Option<String>,
+    },
+    /// Fork the run at an event, with another answer or a variable changed, into a run of its own.
+    Fork(ForkArgs),
+    /// Compare the run with another: where they part and what came of it.
+    Diff {
+        /// The agent.
+        agent: String,
+        /// The run to compare it with.
+        other: String,
+        /// Compare this run instead of the agent's.
+        #[arg(long)]
+        base: Option<String>,
+    },
+    /// Show the run's events, as the debugger is told them.
+    Events {
+        /// The agent.
+        agent: String,
+        /// Only those after this one.
+        #[arg(long, default_value_t = 0)]
+        after: u64,
+    },
+}
+
+/// What `info` shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum InfoWhat {
+    /// The breakpoints and watches.
+    Breakpoints,
+}
+
+/// What a session started under the debugger is.
+#[derive(Debug, Args)]
+pub struct StartArgs {
+    /// The playbook whose program to debug.
+    pub playbook: String,
+    /// The agent's name, which every other command names.
+    #[arg(long)]
+    pub name: String,
+    /// The rook to start it on.
+    #[arg(long)]
+    pub rook: String,
+    /// The directory there, an absolute path.
+    #[arg(long)]
+    pub cwd: String,
+    /// The harness to start.
+    #[arg(long, value_enum, default_value_t = Harness::Claude)]
+    pub harness: Harness,
+    /// The session's first prompt.
+    pub list_prompt: Vec<String>,
+}
+
+/// How a run goes on.
+#[derive(Debug, Args)]
+pub struct ResumeArgs {
+    /// The agent.
+    pub agent: String,
+    /// Wait until the run stops again or ends, at most this many seconds (300 when no number).
+    #[arg(long, num_args = 0..=1, default_missing_value = "300")]
+    pub wait: Option<u64>,
+    /// Print the step the agent is handed, without typing it into its pane.
+    #[arg(long)]
+    pub no_type: bool,
+}
+
+/// A fork to make.
+#[derive(Debug, Args)]
+pub struct ForkArgs {
+    /// The agent.
+    pub agent: String,
+    /// The event to fork at: an answer to replace, or the point after which to change a variable.
+    #[arg(long)]
+    pub seq: u64,
+    /// The new answer, as JSON: `true`, `["a", "b"]`, `"text"`.
+    #[arg(long, conflicts_with = "set")]
+    pub answer: Option<String>,
+    /// The new answer's reason.
+    #[arg(long, default_value = "")]
+    pub why: String,
+    /// A variable to change: `NAME=VALUE`, the value JSON or bare text.
+    #[arg(long)]
+    pub set: Option<String>,
+    /// The job whose subagent the variable is in.
+    #[arg(long)]
+    pub job: Option<String>,
+    /// The session the new run is in, which it then drives.
+    #[arg(long)]
+    pub session: Option<String>,
+    /// The new run's id.
+    #[arg(long)]
+    pub run_id: Option<String>,
+}
+
+/// A harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Harness {
+    /// Claude Code.
+    Claude,
+    /// Codex.
+    Codex,
+}
+
+impl Harness {
+    /// The harness's name, as roost takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Harness::Claude => "claude",
+            Harness::Codex => "codex",
+        }
+    }
+}

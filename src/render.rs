@@ -1,0 +1,588 @@
+use rookrt_core::{
+    BreakTarget, Breakpoint, Context, Event, EventBody, FrameView, Input, Inspection, Pending,
+    RunDiff, RunStatus, ThreadView, Value,
+};
+use rookrt_debug::{
+    AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, ForkBody, InspectBody,
+    LineTexts, OutputBody, StoppedBody, TerminatedBody, Variable,
+};
+use serde::Serialize;
+use serde_json::Value as Json;
+use std::fmt::Write;
+
+/// Turns what the run gave into text for a person: compact, one thing a line, each frame with its
+/// line of source.
+pub struct Renderer;
+
+impl Renderer {
+    /// How many of the run's latest events `inspect` shows.
+    pub const RENDER_TRACE_SHOWN: usize = 12;
+    /// How much of a long text a line shows.
+    pub const RENDER_TEXT_MAX: usize = 160;
+
+    /// The events of an exchange, one line each; those a person need not see are left out.
+    pub fn events(list_events: &[EventMessage]) -> String {
+        let mut text = String::new();
+        for event in list_events {
+            match event.event.as_str() {
+                EventName::EVENT_STOPPED => {
+                    if let Ok(stopped) = serde_json::from_value::<StoppedBody>(event.body.clone()) {
+                        text.push_str(&Renderer::stopped(&stopped));
+                    }
+                }
+                EventName::EVENT_OUTPUT => {
+                    if let Ok(output) = serde_json::from_value::<OutputBody>(event.body.clone()) {
+                        let _ = writeln!(text, "{}", Renderer::clipped(output.output.trim_end()));
+                    }
+                }
+                EventName::EVENT_TERMINATED => {
+                    let terminated: TerminatedBody =
+                        serde_json::from_value(event.body.clone()).unwrap_or_default();
+                    text.push_str(if terminated.status == "failed" {
+                        "The run gave up.\n"
+                    } else {
+                        "The run is done, until a handler is set off again.\n"
+                    });
+                }
+                _ => {}
+            }
+        }
+        text
+    }
+
+    /// Where the run stopped, and the line it stopped before.
+    pub fn stopped(stopped: &StoppedBody) -> String {
+        let mut text = format!("Stopped at {}", stopped.description);
+        if let Some(function) = &stopped.function {
+            let _ = write!(text, " in {function}");
+        }
+        match (stopped.line, &stopped.line_text) {
+            (Some(line), Some(line_text)) => {
+                let _ = write!(text, ":\n{}", Renderer::source_line(line, line_text));
+            }
+            (Some(line), None) => {
+                let _ = writeln!(text, ", line {line}");
+            }
+            (None, _) => text.push_str(".\n"),
+        }
+        text
+    }
+
+    /// The breakpoints, as `info breakpoints` shows them.
+    pub fn breakpoint_list(body: &BreakpointListBody) -> String {
+        if body.list_breakpoints.is_empty() {
+            return "No breakpoints.\n".to_string();
+        }
+        let mut text = format!("{:<5}{:<28}{}\n", "Num", "What", "Hits");
+        for breakpoint in &body.list_breakpoints {
+            let mut row = format!(
+                "{:<5}{:<28}{}",
+                breakpoint.id,
+                Renderer::target(&breakpoint.target),
+                breakpoint.hits
+            );
+            if let Some(line_text) = Renderer::line_of_target(&breakpoint.target, &body.map_lines) {
+                let _ = write!(row, "    {}", line_text.trim());
+            }
+            let _ = writeln!(text, "{row}");
+        }
+        text
+    }
+
+    /// The breakpoint just set.
+    pub fn added(body: &BreakpointListBody) -> String {
+        let Some(added) = &body.added else {
+            return String::new();
+        };
+        Renderer::breakpoint_set(added, &body.map_lines)
+    }
+
+    fn breakpoint_set(breakpoint: &Breakpoint, map_lines: &LineTexts) -> String {
+        match &breakpoint.target {
+            BreakTarget::Line { line } => match map_lines.get(line) {
+                Some(line_text) => format!(
+                    "Breakpoint {} at line {line}:\n{}",
+                    breakpoint.id,
+                    Renderer::source_line(*line, line_text)
+                ),
+                None => format!("Breakpoint {} at line {line}.\n", breakpoint.id),
+            },
+            BreakTarget::Ask => format!("Breakpoint {} at every ask.\n", breakpoint.id),
+            BreakTarget::Event { .. } => format!(
+                "Breakpoint {} {}.\n",
+                breakpoint.id,
+                Renderer::target(&breakpoint.target)
+            ),
+            BreakTarget::Watch { name } => format!("Watchpoint {} on {name}.\n", breakpoint.id),
+        }
+    }
+
+    /// What a breakpoint stops on, in a few words.
+    pub fn target(target: &BreakTarget) -> String {
+        match target {
+            BreakTarget::Line { line } => format!("line {line}"),
+            BreakTarget::Ask => "every ask".to_string(),
+            BreakTarget::Event { event, pattern } => {
+                let event = Renderer::name_of(event);
+                match pattern {
+                    Some(pattern) => format!("on {event} {pattern}"),
+                    None => format!("on {event}"),
+                }
+            }
+            BreakTarget::Watch { name } => format!("watch {name}"),
+        }
+    }
+
+    fn line_of_target<'a>(target: &BreakTarget, map_lines: &'a LineTexts) -> Option<&'a String> {
+        match target {
+            BreakTarget::Line { line } => map_lines.get(line),
+            BreakTarget::Ask | BreakTarget::Event { .. } | BreakTarget::Watch { .. } => None,
+        }
+    }
+
+    /// The whole run, as `inspect` shows it.
+    pub fn inspection(body: &InspectBody) -> String {
+        let run = &body.run;
+        let mut text = Renderer::run_header(run);
+        for thread in &run.list_threads {
+            text.push_str(&Renderer::thread(thread, &body.map_lines));
+        }
+        if run.list_breakpoints.is_empty() {
+            text.push_str("breakpoints: none\n");
+        } else {
+            let list_shown: Vec<String> = run
+                .list_breakpoints
+                .iter()
+                .map(|breakpoint| {
+                    let hits = match breakpoint.hits {
+                        0 => String::new(),
+                        1 => " (1 hit)".to_string(),
+                        hits => format!(" ({hits} hits)"),
+                    };
+                    format!(
+                        "{} {}{hits}",
+                        breakpoint.id,
+                        Renderer::target(&breakpoint.target)
+                    )
+                })
+                .collect();
+            let _ = writeln!(text, "breakpoints: {}", list_shown.join(", "));
+        }
+        for job in &run.list_jobs {
+            let status = Renderer::name_of(&job.status);
+            let _ = writeln!(text, "job {} ({}): {status}", job.id, job.name);
+        }
+        let skipped = run
+            .list_trace
+            .len()
+            .saturating_sub(Renderer::RENDER_TRACE_SHOWN);
+        if run.list_trace.len() > skipped {
+            text.push_str("latest:\n");
+        }
+        for event in &run.list_trace[skipped..] {
+            let _ = writeln!(text, "  {}", Renderer::event_line(event));
+        }
+        text
+    }
+
+    fn run_header(run: &Inspection) -> String {
+        let mode = Renderer::name_of(&run.mode);
+        let mut text = format!(
+            "run {} of playbook {}, {mode} mode: {}",
+            run.run_id,
+            run.playbook,
+            Renderer::status(&run.status)
+        );
+        if let Some(paused) = &run.paused {
+            let reason = serde_json::to_value(&paused.reason).unwrap_or(Json::Null);
+            let what = reason["type"]
+                .as_str()
+                .unwrap_or_default()
+                .replace('_', " ");
+            let id = reason["id"]
+                .as_u64()
+                .map(|id| format!(" {id}"))
+                .unwrap_or_default();
+            let _ = write!(text, " at line {} ({what}{id})", paused.line);
+        }
+        text.push('\n');
+        text
+    }
+
+    /// The frames of a thread, innermost first, each with its variables, then what it waits on.
+    pub fn thread(thread: &ThreadView, map_lines: &LineTexts) -> String {
+        let mut text = match &thread.job {
+            Some(job) => format!("job {job}:\n"),
+            None => "agent:\n".to_string(),
+        };
+        if thread.list_frames.is_empty() {
+            text.push_str("  nothing running\n");
+        }
+        text.push_str(&Renderer::frames(&thread.list_frames, map_lines, "  "));
+        if let Some(pending) = &thread.pending {
+            let _ = writeln!(text, "  waiting on {}", Renderer::pending(pending));
+        }
+        text
+    }
+
+    /// Frames, innermost first, each with its line of source and its variables.
+    pub fn frames(list_frames: &[FrameView], map_lines: &LineTexts, indent: &str) -> String {
+        let mut text = String::new();
+        let width = list_frames
+            .iter()
+            .map(|frame| frame.name.chars().count())
+            .max()
+            .unwrap_or(0);
+        for (depth, frame) in list_frames.iter().rev().enumerate() {
+            let line_text = map_lines
+                .get(&frame.line)
+                .map(|line_text| line_text.trim())
+                .unwrap_or_default();
+            let row = format!(
+                "{indent}#{depth:<3}{:<width$}  line {:<4} {line_text}",
+                frame.name, frame.line
+            );
+            let _ = writeln!(text, "{}", row.trim_end());
+            for (name, value) in &frame.map_variables {
+                let _ = writeln!(text, "{indent}      {name} = {}", Renderer::value(value));
+            }
+            if !frame.error.is_empty() {
+                let _ = writeln!(text, "{indent}      error = {:?}", frame.error);
+            }
+        }
+        text
+    }
+
+    /// What a thread waits on.
+    pub fn pending(pending: &Pending) -> String {
+        match pending {
+            Pending::Step { text, line, .. } => {
+                format!("a step, line {line}: {}", Renderer::clipped(text))
+            }
+            Pending::Ask {
+                question,
+                line,
+                answer,
+                ..
+            } => {
+                let mut text = format!("an answer, line {line}: {question}");
+                if let Some(answer) = answer {
+                    let _ = write!(
+                        text,
+                        " (answered {} by {})",
+                        EventMapper::answer_shown(&answer.value),
+                        Renderer::name_of(&answer.by)
+                    );
+                }
+                text
+            }
+            Pending::Wait { list_jobs, line } => {
+                format!("jobs {}, line {line}", list_jobs.join(", "))
+            }
+        }
+    }
+
+    /// One event of the log, in a few words.
+    pub fn event_line(event: &Event) -> String {
+        let line = event
+            .line()
+            .map(|line| format!("line {line:<4}"))
+            .unwrap_or_else(|| " ".repeat(9));
+        let summary = match &event.body {
+            EventBody::Input { input } => Renderer::input(input),
+            EventBody::Told { what, text, .. } => {
+                format!(
+                    "told {}: {}",
+                    Renderer::name_of(what),
+                    Renderer::clipped(text)
+                )
+            }
+            EventBody::StepDone { .. } => "step done".to_string(),
+            EventBody::Answered { answer, .. } => format!(
+                "answered {} by {}: {}",
+                EventMapper::answer_shown(&answer.value),
+                Renderer::name_of(&answer.by),
+                Renderer::clipped(&answer.why)
+            ),
+            EventBody::Sh { command, result } => {
+                format!("$ {} -> exit {}", Renderer::clipped(command), result.code)
+            }
+            EventBody::SlotWritten {
+                name: Some(name),
+                value,
+                ..
+            } => format!("{name} = {}", Renderer::value(value)),
+            EventBody::Branch { holds, .. } => (if *holds {
+                "branch taken"
+            } else {
+                "branch not taken"
+            })
+            .to_string(),
+            EventBody::LoopRound { round: 0, .. } => "loop over".to_string(),
+            EventBody::LoopRound { round, item, .. } => match item {
+                Some(item) => format!("round {round}: {item}"),
+                None => format!("round {round}"),
+            },
+            EventBody::FramePushed { name, .. } => format!("enter {name}"),
+            EventBody::Paused { reason } => {
+                let reason = serde_json::to_value(reason).unwrap_or(Json::Null);
+                format!("stopped ({})", reason["type"].as_str().unwrap_or_default())
+            }
+            EventBody::Resumed { by } => format!("went on ({by})"),
+            EventBody::Warned { text } => format!("warning: {}", Renderer::clipped(text)),
+            EventBody::RuntimeError { message } => format!("error: {}", Renderer::clipped(message)),
+            EventBody::RunFailed { error } => format!("gave up: {}", Renderer::clipped(error)),
+            _ => serde_json::to_value(event)
+                .ok()
+                .and_then(|json| json["kind"].as_str().map(|kind| kind.replace('_', " ")))
+                .unwrap_or_default(),
+        };
+        format!("#{:<5}{line} {summary}", event.seq)
+    }
+
+    fn input(input: &Input) -> String {
+        match input {
+            Input::Debug { command } => {
+                let command = serde_json::to_value(command).unwrap_or(Json::Null);
+                format!(
+                    "debugger {}",
+                    command["command"].as_str().unwrap_or_default()
+                )
+            }
+            Input::Answer { answer, .. } => format!(
+                "answer {} by {}: {}",
+                EventMapper::answer_shown(&answer.value),
+                Renderer::name_of(&answer.by),
+                Renderer::clipped(&answer.why)
+            ),
+            Input::TurnEnded { .. } => "turn ended".to_string(),
+            _ => {
+                let input = serde_json::to_value(input).unwrap_or(Json::Null);
+                format!("input {}", input["type"].as_str().unwrap_or_default())
+            }
+        }
+    }
+
+    /// The answer just given in the agent's place.
+    pub fn answered(body: &AnswerBody) -> String {
+        match &body.pending {
+            Some(Pending::Ask {
+                question,
+                answer: Some(answer),
+                ..
+            }) => format!(
+                "Answered {question}: {}. The run takes it as the agent ends its turn.\n",
+                EventMapper::answer_shown(&answer.value)
+            ),
+            _ => "Answered.\n".to_string(),
+        }
+    }
+
+    /// The context at a point, as `context` shows it.
+    pub fn context(context: &Context) -> String {
+        let mut text = format!(
+            "run {} after event #{}{}: {}\n",
+            context.run_id,
+            context.seq,
+            context
+                .line
+                .map(|line| format!(", line {line}"))
+                .unwrap_or_default(),
+            Renderer::status(&context.status)
+        );
+        for thread in &context.list_threads {
+            text.push_str(&Renderer::thread(thread, &LineTexts::new()));
+        }
+        for (name, value) in &context.map_globals {
+            let _ = writeln!(text, "global {name} = {}", Renderer::value(value));
+        }
+        if !context.list_told.is_empty() {
+            text.push_str("told:\n");
+        }
+        for told in &context.list_told {
+            let _ = writeln!(
+                text,
+                "  #{:<5}{} {}: {}",
+                told.seq,
+                Renderer::line_column(told.line),
+                Renderer::name_of(&told.what),
+                Renderer::clipped(&told.text)
+            );
+        }
+        if !context.list_answers.is_empty() {
+            text.push_str("answers:\n");
+        }
+        for answer in &context.list_answers {
+            let _ = writeln!(
+                text,
+                "  #{:<5}{} {} -> {}, by {}: {}",
+                answer.seq,
+                Renderer::line_column(answer.line),
+                answer.question,
+                EventMapper::answer_shown(&answer.answer.value),
+                Renderer::name_of(&answer.answer.by),
+                Renderer::clipped(&answer.answer.why)
+            );
+        }
+        if !context.list_commands.is_empty() {
+            text.push_str("commands:\n");
+        }
+        for command in &context.list_commands {
+            let _ = writeln!(
+                text,
+                "  #{:<5}{} $ {} -> exit {} in {} ms",
+                command.seq,
+                Renderer::line_column(command.line),
+                Renderer::clipped(&command.command),
+                command.result.code,
+                command.result.duration_ms
+            );
+        }
+        for (label, list_notes) in [
+            ("warning", &context.list_warnings),
+            ("error", &context.list_errors),
+        ] {
+            for note in list_notes {
+                let _ = writeln!(
+                    text,
+                    "{label} #{} {}: {}",
+                    note.seq,
+                    Renderer::line_column(note.line).trim_end(),
+                    Renderer::clipped(&note.text)
+                );
+            }
+        }
+        text
+    }
+
+    /// A fork made.
+    pub fn forked(body: &ForkBody, seq: u64) -> String {
+        let mut text = format!(
+            "Forked run {} from {} at event #{seq}",
+            body.run, body.parent
+        );
+        match &body.session {
+            Some(session) => {
+                let _ = writeln!(text, ", in session {session}.");
+            }
+            None => text.push_str(".\n"),
+        }
+        if let Some(instruction) = &body.instruction {
+            let first = instruction.lines().next().unwrap_or_default();
+            let _ = writeln!(text, "It hands the agent: {}", Renderer::clipped(first));
+        }
+        text
+    }
+
+    /// Two runs compared.
+    pub fn diff(diff: &RunDiff) -> String {
+        let (name_a, name_b) = (&diff.run_a, &diff.run_b);
+        let mut text = format!("{name_a} and {name_b} share {} events", diff.common_events);
+        let Some(divergence) = &diff.divergence else {
+            text.push_str(" and do not part.\n");
+            return text;
+        };
+        text.push_str(", then part:\n");
+        for (name, event) in [(name_a, &divergence.a), (name_b, &divergence.b)] {
+            let shown = event
+                .as_ref()
+                .map_or_else(|| "its log ends".to_string(), Renderer::event_line);
+            let _ = writeln!(text, "  {name}: {shown}");
+        }
+        for (name, list_told) in [(name_a, &diff.told.a), (name_b, &diff.told.b)] {
+            for told in list_told {
+                let _ = writeln!(
+                    text,
+                    "  {name} told {}: {}",
+                    Renderer::name_of(&told.what),
+                    Renderer::clipped(&told.text)
+                );
+            }
+        }
+        for (name, list_answers) in [(name_a, &diff.answers.a), (name_b, &diff.answers.b)] {
+            for answer in list_answers {
+                let _ = writeln!(
+                    text,
+                    "  {name} answered {} -> {}",
+                    answer.question,
+                    EventMapper::answer_shown(&answer.answer.value)
+                );
+            }
+        }
+        if !diff.list_variables.is_empty() {
+            text.push_str("variables that end up different:\n");
+        }
+        for variable in &diff.list_variables {
+            let shown = |value: &Option<Value>| {
+                value
+                    .as_ref()
+                    .map_or_else(|| "unset".to_string(), Renderer::value)
+            };
+            let _ = writeln!(
+                text,
+                "  {}.{}: {} | {}",
+                variable.function,
+                variable.name,
+                shown(&variable.a),
+                shown(&variable.b)
+            );
+        }
+        let _ = writeln!(
+            text,
+            "status: {} | {}",
+            Renderer::status(&diff.status.a),
+            Renderer::status(&diff.status.b)
+        );
+        let _ = writeln!(
+            text,
+            "time after parting: {} ms | {} ms",
+            diff.time_ms.a, diff.time_ms.b
+        );
+        text
+    }
+
+    /// A run's status in a word or two.
+    pub fn status(status: &RunStatus) -> String {
+        match status {
+            RunStatus::Running => "running".to_string(),
+            RunStatus::Waiting => "waiting on the agent".to_string(),
+            RunStatus::Paused => "stopped".to_string(),
+            RunStatus::Done => "done".to_string(),
+            RunStatus::Failed { error } => format!("failed: {error}"),
+        }
+    }
+
+    /// A value as shown.
+    pub fn value(value: &Value) -> String {
+        Renderer::clipped(&Variable::shown_value(value))
+    }
+
+    /// A line of source, numbered.
+    pub fn source_line(line: usize, line_text: &str) -> String {
+        format!("{line:>6}  {line_text}\n")
+    }
+
+    fn line_column(line: Option<usize>) -> String {
+        line.map(|line| format!("line {line:<4}"))
+            .unwrap_or_else(|| " ".repeat(9))
+    }
+
+    /// The first line of a text, cut to a line's length.
+    pub fn clipped(text: &str) -> String {
+        let first = text.lines().next().unwrap_or_default();
+        let is_cut = first.chars().count() > Renderer::RENDER_TEXT_MAX || text.lines().count() > 1;
+        let mut shown: String = first.chars().take(Renderer::RENDER_TEXT_MAX).collect();
+        if is_cut {
+            shown.push_str(" …");
+        }
+        shown
+    }
+
+    /// The name serde gives a unit variant.
+    fn name_of<T: Serialize>(value: &T) -> String {
+        match serde_json::to_value(value) {
+            Ok(Json::String(name)) => name.replace('_', " "),
+            _ => String::new(),
+        }
+    }
+}
