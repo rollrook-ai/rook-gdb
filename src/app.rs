@@ -179,6 +179,9 @@ impl App {
                     Ok(text)
                 },
             ),
+            CliCommand::Dap => Err(AppError::Usage(
+                "dap speaks on stdin and stdout; it is not run as a command".to_string(),
+            )),
         }
     }
 

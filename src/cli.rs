@@ -41,7 +41,7 @@ pub struct Options {
     pub timeout: u64,
 }
 
-/// A command. Every command but `start` names the agent it acts on: its name or id on
+/// A command. Every command but `start` and `dap` names the agent it acts on: its name or id on
 /// roost, or here, a session or run rookrt keeps.
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -177,6 +177,9 @@ pub enum Command {
         #[arg(long, default_value_t = 0)]
         after: u64,
     },
+    /// Speak the Debug Adapter Protocol on stdin and stdout, for an editor; `attach` names the
+    /// agent.
+    Dap,
 }
 
 /// What `info` shows.
