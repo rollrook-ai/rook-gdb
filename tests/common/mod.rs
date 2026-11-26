@@ -139,31 +139,41 @@ impl Machine {
         std::fs::read_to_string(self.root.path.join("tmux.log")).unwrap_or_default()
     }
 
-    /// Compile a program and start a run of it under the debugger, as the run a session drives.
+    /// Compile a program and start a run of it under the debugger, as the run a session drives,
+    /// running straight on.
     pub fn start(&self, source: &str, session: &str) -> String {
+        self.start_with(source, session, &["--no-stop-on-entry"])
+    }
+
+    /// The same, stopped at entry, as `rook-gdb start` starts one.
+    pub fn start_at_entry(&self, source: &str, session: &str) -> String {
+        self.start_with(source, session, &[])
+    }
+
+    fn start_with(&self, source: &str, session: &str, list_extra: &[&str]) -> String {
         let build = Compiler::build(&SourceFile::new(Some("pb.rook".to_string()), source));
         let rookbin = build
             .rookbin
             .unwrap_or_else(|| panic!("does not compile: {:#?}", build.analysis.list_diagnostics));
         let path = self.project().join(format!("{session}.rookbin"));
         std::fs::write(&path, rookbin.to_json().unwrap()).unwrap();
-        let ran = self.rookrt(
-            &[
-                "run",
-                "start",
-                "--program",
-                path.to_str().unwrap(),
-                "--session",
-                session,
-                "--playbook",
-                "pb",
-                "--project",
-                self.project().to_str().unwrap(),
-                "--mode",
-                "debug",
-            ],
-            "",
-        );
+        let project = self.project();
+        let mut list_args = vec![
+            "run",
+            "start",
+            "--program",
+            path.to_str().unwrap(),
+            "--session",
+            session,
+            "--playbook",
+            "pb",
+            "--project",
+            project.to_str().unwrap(),
+            "--mode",
+            "debug",
+        ];
+        list_args.extend_from_slice(list_extra);
+        let ran = self.rookrt(&list_args, "");
         assert!(ran.is_ok, "the run does not start: {}", ran.stderr);
         let started: Json = serde_json::from_str(&ran.stdout).unwrap();
         started["run"].as_str().unwrap().to_string()
@@ -241,6 +251,7 @@ impl Machine {
             .env_remove("XDG_STATE_HOME")
             .env_remove("ROOKRT_MODE")
             .env_remove("ROOK_CAW_MODE")
+            .env_remove("ROOKRT_STOP_ON_ENTRY")
             .env_remove("ROOK_AGENT_ID")
             .env_remove("TMUX")
             .env_remove("TMUX_PANE");
