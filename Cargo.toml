@@ -11,8 +11,8 @@ name = "rook-gdb"
 path = "src/main.rs"
 
 [dependencies]
-rookrt-core = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "bae5cc3" }
-rookrt-debug = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "bae5cc3" }
+rookrt-core = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "e5bd866" }
+rookrt-debug = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "e5bd866" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -21,7 +21,7 @@ ureq = { version = "2", features = ["native-tls"] }
 native-tls = "0.2"
 
 [dev-dependencies]
-rookcc = { git = "https://github.com/rollrook-ai/rookcc.git", rev = "3ceec37", default-features = false }
+rookcc = { git = "https://github.com/rollrook-ai/rookcc.git", rev = "0ea0141", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"

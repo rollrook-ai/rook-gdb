@@ -606,7 +606,7 @@ dependencies = [
 [[package]]
 name = "rookbin"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookcc.git?rev=3ceec37#3ceec37942c8cc73b665195c003599cec91dc133"
+source = "git+https://github.com/rollrook-ai/rookcc.git?rev=0ea0141#0ea0141eb6ec7b0ca26df13541eec4f9e3a4a981"
 dependencies = [
  "serde",
  "serde_json",
@@ -616,7 +616,7 @@ dependencies = [
 [[package]]
 name = "rookcc"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookcc.git?rev=3ceec37#3ceec37942c8cc73b665195c003599cec91dc133"
+source = "git+https://github.com/rollrook-ai/rookcc.git?rev=0ea0141#0ea0141eb6ec7b0ca26df13541eec4f9e3a4a981"
 dependencies = [
  "rookbin",
  "serde",
@@ -629,7 +629,7 @@ dependencies = [
 [[package]]
 name = "rookrt-core"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookrt.git?rev=bae5cc3#bae5cc38148f48b8bd8b47874346c08deb04bbf8"
+source = "git+https://github.com/rollrook-ai/rookrt.git?rev=e5bd866#e5bd8664a5b54a7f40d20c4c69e5d07e338f28c7"
 dependencies = [
  "rookbin",
  "serde",
@@ -640,7 +640,7 @@ dependencies = [
 [[package]]
 name = "rookrt-debug"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookrt.git?rev=bae5cc3#bae5cc38148f48b8bd8b47874346c08deb04bbf8"
+source = "git+https://github.com/rollrook-ai/rookrt.git?rev=e5bd866#e5bd8664a5b54a7f40d20c4c69e5d07e338f28c7"
 dependencies = [
  "rookbin",
  "rookrt-core",

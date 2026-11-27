@@ -256,8 +256,20 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             "--cwd",
             "/src/app",
             "--no-stop-on-entry",
+            "--arg",
+            "version=2.4",
+            "--arg",
+            "notes=a=b",
         ]);
         assert_has(&straight, "Its program runs straight on;");
+        let wrong = machine.gdb(&[
+            "start", "release", "--name", "ship", "--rook", "studio", "--cwd", "/src/app", "--arg",
+            "version",
+        ]);
+        assert_eq!(
+            wrong.stderr,
+            "rook-gdb: --arg takes NAME=VALUE, not \"version\"\n"
+        );
         let bad = machine.gdb(&["break", "ship", "99"]);
         assert_eq!(bad.stderr, "rook-gdb: no statement is on line 99\n");
         for ran in [&set, &inspected, &started] {
@@ -290,7 +302,8 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
                                 "debug": true, "name": "ship"}}),
             &json!({"kind": "spawn", "rook": "studio", "text": "",
                     "options": {"cwd": "/src/app", "harness": "claude", "playbook": "release",
-                                "debug": true, "name": "ship", "stop_on_entry": false}}),
+                                "debug": true, "name": "ship", "stop_on_entry": false,
+                                "args": {"version": "2.4", "notes": "a=b"}}}),
         ]
     );
 }

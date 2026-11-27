@@ -213,6 +213,10 @@ pub struct StartArgs {
     /// Run the program straight on, instead of stopping it before its first statement.
     #[arg(long)]
     pub no_stop_on_entry: bool,
+    /// A value, as text, for a parameter of the task the playbook's program starts, as
+    /// `NAME=VALUE`; repeatable, one for each parameter.
+    #[arg(long = "arg", value_name = "NAME=VALUE")]
+    pub list_args: Vec<String>,
     /// The session's first prompt.
     pub list_prompt: Vec<String>,
 }

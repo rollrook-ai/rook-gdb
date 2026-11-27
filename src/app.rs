@@ -13,6 +13,7 @@ use rookrt_debug::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
@@ -413,6 +414,10 @@ impl App {
         if args.no_stop_on_entry {
             body["options"]["stop_on_entry"] = json!(false);
         }
+        let map_args = App::run_arguments(&args.list_args)?;
+        if !map_args.is_empty() {
+            body["options"]["args"] = json!(map_args);
+        }
         if let Some(actor) = &self.options.as_agent {
             body["actor"] = json!({"kind": "agent", "id": actor});
         }
@@ -451,6 +456,24 @@ impl App {
             )
         };
         Ok(started + &next)
+    }
+
+    /// The run's arguments from `--arg NAME=VALUE`, each value as text; a later one for a name
+    /// wins.
+    fn run_arguments(list_specs: &[String]) -> Result<BTreeMap<String, String>, AppError> {
+        let mut map_args = BTreeMap::new();
+        for spec in list_specs {
+            let Some((name, value)) = spec
+                .split_once('=')
+                .filter(|(name, _)| !name.trim().is_empty())
+            else {
+                return Err(AppError::Usage(format!(
+                    "--arg takes NAME=VALUE, not {spec:?}"
+                )));
+            };
+            map_args.insert(name.trim().to_string(), value.to_string());
+        }
+        Ok(map_args)
     }
 
     /// Carry one request through a link, failing when the run refuses it.
