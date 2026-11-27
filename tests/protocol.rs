@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use rookrt_core::{Context, RunDiff};
+use rookrt_core::{AgentContext, Context, RunDiff};
 use rookrt_debug::{
     AnswerBody, BreakpointListBody, BreakpointsBody, Capabilities, Command, DataBreakpointInfoBody,
     EvaluateBody, EventsBody, Exchange, ForkBody, InspectBody, Message, Request, ResumeBody,
@@ -120,7 +120,7 @@ fn every_request_reads_and_writes_back_as_its_type() {
         .iter()
         .map(|scope| scope.name.as_str())
         .collect();
-    assert_eq!(names, ["Locals", "Parameters", "Run", "Globals"]);
+    assert_eq!(names, ["Locals", "Parameters", "Run", "Agent", "Globals"]);
     let mut map_variables = std::collections::BTreeMap::new();
     for scope in &scopes.list_scopes {
         let variables: VariablesBody = round_trip(&exchange(
@@ -136,6 +136,14 @@ fn every_request_reads_and_writes_back_as_its_type() {
     assert_eq!(map_variables["owner"].value, "\"ops\"");
     assert_eq!(map_variables["agent.harness"].value, "\"claude\"");
     assert_eq!(map_variables["check"].value, "ok, exit 0");
+    assert_eq!(map_variables["memory"].kind, "memory");
+    let agent: AgentContext = round_trip(&exchange(
+        &machine,
+        Command::AgentContext,
+        json!({"limit": 5}),
+    ));
+    assert_eq!(agent.harness.as_deref(), Some("claude"));
+    assert!(agent.problem.is_some());
     let parts: VariablesBody = round_trip(&exchange(
         &machine,
         Command::Variables,

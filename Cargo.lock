@@ -629,7 +629,7 @@ dependencies = [
 [[package]]
 name = "rookrt-core"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookrt.git?rev=6416e09#6416e091d464e81eaa3d9f54e6d63f53531bdfdb"
+source = "git+https://github.com/rollrook-ai/rookrt.git?rev=bae5cc3#bae5cc38148f48b8bd8b47874346c08deb04bbf8"
 dependencies = [
  "rookbin",
  "serde",
@@ -640,7 +640,7 @@ dependencies = [
 [[package]]
 name = "rookrt-debug"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookrt.git?rev=6416e09#6416e091d464e81eaa3d9f54e6d63f53531bdfdb"
+source = "git+https://github.com/rollrook-ai/rookrt.git?rev=bae5cc3#bae5cc38148f48b8bd8b47874346c08deb04bbf8"
 dependencies = [
  "rookbin",
  "rookrt-core",

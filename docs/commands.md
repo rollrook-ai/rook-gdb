@@ -131,6 +131,33 @@ status: waiting on the agent | waiting on the agent
 time after parting: 192 ms | 0 ms
 ```
 
+## The agent's context
+
+`agent <agent> [--seq N | --at TASK:PC[#HIT]] [--job J] [--limit N] [--memory-only | --context-only]` shows what the agent itself worked from at a point (the end by default): its conversation, read from the transcript its harness writes, as it stood then, and the instruction and memory files its harness loads for the project (`CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules`, auto memory for Claude Code; `AGENTS.md` for Codex), with the skills installed. Each entry shows its place in the conversation, its role and its text; the steps the program handed the agent are marked `(the program's)`, and entries a compaction has since summed up are dimmed (in a terminal; elsewhere a line after them says so). `--job` shows a job's subagent, `--limit` how many of the latest entries (200 by default), and `--memory-only` or `--context-only` one of the two parts. When the transcript cannot be read, it says why first and still shows the memory.
+
+```
+$ rook-gdb agent ship --context-only
+claude agent on claude-opus-5-5, after event #19: 48211 tokens in its context window
+transcript /home/u/.claude/projects/-src-app/5b1c….jsonl
+(37 earlier entries left out)
+[37] user
+    Ship version 2.4.
+[38] system  (the program's)
+    Stop hook feedback:
+    [playbook release, line 3] Run build(version).
+[39] toolCall Bash
+    make build VERSION=2.4
+[40] toolResult Bash
+    built 2.4
+$ rook-gdb agent ship --memory-only
+user     /home/u/.claude/CLAUDE.md (812 bytes)
+    Keep commits to one line.
+project  /src/app/CLAUDE.md (5120 bytes)
+    …
+skills:
+  release              Cut a release of the app
+```
+
 ## For an editor
 
 `rook-gdb dap` speaks the Debug Adapter Protocol on stdin and stdout. It answers `initialize` itself; `attach` with `{"agent": "<name>"}` finds the run as any command does, on this machine or through roost, and from then every request goes to the run and every event it writes comes back within a second. `attach` with `"stopOnEntry": false` also goes on with a run stopped at entry, as `continue` would. An editor extension runs it as its debug adapter executable, with an attach configuration naming the agent:
@@ -139,4 +166,4 @@ time after parting: 192 ms | 0 ms
 {"type": "rooklang", "request": "attach", "name": "Debug ship", "agent": "ship"}
 ```
 
-Line breakpoints are DAP's; `ask` and event breakpoints are the exception filters `ask` and `event` (its condition `edit CHANGELOG.md`); watches are data breakpoints. [protocol.md](protocol.md) has the whole mapping.
+Every frame's scopes also hold `Agent`: the agent's `model`, its `context` (each entry of its conversation) and its `memory` (each file), as they are now. Line breakpoints are DAP's; `ask` and event breakpoints are the exception filters `ask` and `event` (its condition `edit CHANGELOG.md`); watches are data breakpoints. [protocol.md](protocol.md) has the whole mapping.

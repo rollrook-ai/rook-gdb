@@ -249,6 +249,8 @@ impl Machine {
             .env("HOME", self.root.path.join("home"))
             .env("XDG_CONFIG_HOME", self.root.path.join("config"))
             .env_remove("XDG_STATE_HOME")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CODEX_HOME")
             .env_remove("ROOKRT_MODE")
             .env_remove("ROOK_CAW_MODE")
             .env_remove("ROOKRT_STOP_ON_ENTRY")

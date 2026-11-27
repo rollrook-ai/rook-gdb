@@ -1,6 +1,6 @@
 use rookrt_core::{
-    BreakTarget, Breakpoint, Context, Event, EventBody, FrameView, Input, Inspection, Pending,
-    RunDiff, RunStatus, ThreadView, Value,
+    AgentContext, AgentEntry, BreakTarget, Breakpoint, Context, Event, EventBody, FrameView, Input,
+    Inspection, Pending, RunDiff, RunStatus, ThreadView, Value,
 };
 use rookrt_debug::{
     AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, ForkBody, InspectBody,
@@ -19,6 +19,12 @@ impl Renderer {
     pub const RENDER_TRACE_SHOWN: usize = 12;
     /// How much of a long text a line shows.
     pub const RENDER_TEXT_MAX: usize = 160;
+    /// How many lines of a tool call or result the agent's conversation shows.
+    pub const RENDER_TOOL_LINES: usize = 12;
+    /// The escape that dims what follows.
+    pub const RENDER_DIM: &'static str = "\x1b[2m";
+    /// The escape that ends a dim stretch.
+    pub const RENDER_RESET: &'static str = "\x1b[0m";
 
     /// The events of an exchange, one line each; those a person need not see are left out.
     pub fn events(list_events: &[EventMessage]) -> String {
@@ -465,6 +471,168 @@ impl Renderer {
             }
         }
         text
+    }
+
+    /// The agent's context and memory: the conversation, each entry by its place and role with its
+    /// text indented, the program's steps marked and compacted-away entries dimmed (or, unstyled,
+    /// followed by a line saying so); then each memory file with its text, and the skills.
+    ///
+    /// # Arguments
+    ///
+    /// * `body` - what `agentContext` gave
+    /// * `shows_context`, `shows_memory` - which of the two parts to show
+    /// * `is_styled` - whether to dim with terminal escapes
+    pub fn agent_context(
+        body: &AgentContext,
+        shows_context: bool,
+        shows_memory: bool,
+        is_styled: bool,
+    ) -> String {
+        let mut text = format!(
+            "{} agent{}, after event #{}",
+            body.harness.as_deref().unwrap_or("an unknown"),
+            body.model
+                .as_deref()
+                .map(|model| format!(" on {model}"))
+                .unwrap_or_default(),
+            body.seq
+        );
+        if let Some(tokens) = body.context_tokens {
+            let _ = write!(text, ": {tokens} tokens in its context window");
+        }
+        text.push('\n');
+        if let Some(problem) = &body.problem {
+            let _ = writeln!(text, "{}", Renderer::sentence(problem));
+        }
+        if shows_context {
+            if let Some(transcript) = &body.transcript {
+                let _ = writeln!(text, "transcript {transcript}");
+            }
+            if body.omitted > 0 {
+                let _ = writeln!(
+                    text,
+                    "({} earlier {} left out)",
+                    body.omitted,
+                    if body.omitted == 1 {
+                        "entry"
+                    } else {
+                        "entries"
+                    }
+                );
+            }
+            let last_away = body
+                .list_entries
+                .iter()
+                .rposition(|entry| entry.is_compacted_away);
+            for (place, entry) in body.list_entries.iter().enumerate() {
+                let shown = Renderer::agent_entry(entry);
+                if entry.is_compacted_away && is_styled {
+                    let _ = write!(
+                        text,
+                        "{}{shown}{}",
+                        Renderer::RENDER_DIM,
+                        Renderer::RENDER_RESET
+                    );
+                } else {
+                    text.push_str(&shown);
+                }
+                if last_away == Some(place) && !is_styled {
+                    text.push_str(
+                        "-- compacted: the entries above are no longer in the window as themselves\n",
+                    );
+                }
+            }
+        }
+        if shows_memory {
+            if body.list_memory.is_empty() {
+                text.push_str("No memory files.\n");
+            }
+            for file in &body.list_memory {
+                let mut list_notes = vec![format!("{} bytes", file.bytes)];
+                if file.is_truncated {
+                    list_notes.push("cut".to_string());
+                }
+                if file.changed_after {
+                    list_notes.push("changed since".to_string());
+                }
+                let _ = writeln!(
+                    text,
+                    "{:<8} {} ({})",
+                    file.scope,
+                    file.path,
+                    list_notes.join(", ")
+                );
+                text.push_str(&Renderer::indented(&file.text, usize::MAX));
+            }
+            if !body.list_skills.is_empty() {
+                text.push_str("skills:\n");
+            }
+            for skill in &body.list_skills {
+                let _ = writeln!(
+                    text,
+                    "  {:<20} {}",
+                    skill.name,
+                    Renderer::clipped(&skill.description)
+                );
+            }
+        }
+        text
+    }
+
+    /// Whether stdout is a terminal that takes escapes: not when `NO_COLOR` is set.
+    pub fn is_styled() -> bool {
+        use std::io::IsTerminal;
+        std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+    }
+
+    fn agent_entry(entry: &AgentEntry) -> String {
+        let role = Renderer::name_of(&entry.role);
+        let mut head = format!("[{}] {role}", entry.index);
+        if let Some(tool) = &entry.tool {
+            let _ = write!(head, " {tool}");
+        }
+        if entry.from_program {
+            head.push_str("  (the program's)");
+        }
+        if entry.is_truncated {
+            head.push_str("  (cut)");
+        }
+        let is_tool = matches!(
+            entry.role,
+            rookrt_core::EntryRole::ToolCall | rookrt_core::EntryRole::ToolResult
+        );
+        let max_lines = if is_tool {
+            Renderer::RENDER_TOOL_LINES
+        } else {
+            usize::MAX
+        };
+        format!("{head}\n{}", Renderer::indented(&entry.text, max_lines))
+    }
+
+    /// A text indented four spaces, at most `max_lines` lines of it, a count of the rest after.
+    fn indented(text: &str, max_lines: usize) -> String {
+        let mut shown = String::new();
+        let line_count = text.lines().count();
+        for line in text.lines().take(max_lines) {
+            let _ = writeln!(shown, "    {line}");
+        }
+        if line_count > max_lines {
+            let _ = writeln!(shown, "    … {} more lines", line_count - max_lines);
+        }
+        shown
+    }
+
+    /// A text as a sentence: its first letter upper case, a full stop at its end.
+    fn sentence(text: &str) -> String {
+        let mut list_chars = text.chars();
+        let mut shown: String = match list_chars.next() {
+            Some(first) => first.to_uppercase().chain(list_chars).collect(),
+            None => String::new(),
+        };
+        if !shown.ends_with('.') {
+            shown.push('.');
+        }
+        shown
     }
 
     /// A fork made.

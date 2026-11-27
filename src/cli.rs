@@ -157,6 +157,10 @@ pub enum Command {
         #[arg(long)]
         at: Option<String>,
     },
+    /// Show the agent's own context window at a point of the run, as its transcript had it (the
+    /// conversation, the program's steps marked, compacted-away entries dimmed), and the memory
+    /// files its harness loads.
+    Agent(AgentArgs),
     /// Fork the run at an event, with another answer or a variable changed, into a run of its own.
     Fork(ForkArgs),
     /// Compare the run with another: where they part and what came of it.
@@ -224,6 +228,31 @@ pub struct ResumeArgs {
     /// Print the step the agent is handed, without typing it into its pane.
     #[arg(long)]
     pub no_type: bool,
+}
+
+/// What of the agent's context and memory to show.
+#[derive(Debug, Args)]
+pub struct AgentArgs {
+    /// The agent.
+    pub agent: String,
+    /// Just after this event.
+    #[arg(long, conflicts_with = "at")]
+    pub seq: Option<u64>,
+    /// Just after the run was at an instruction: `TASK:PC` or `TASK:PC#HIT`.
+    #[arg(long)]
+    pub at: Option<String>,
+    /// Show this job's subagent instead.
+    #[arg(long)]
+    pub job: Option<String>,
+    /// At most this many conversation entries, the latest (200 by default, 1000 at most).
+    #[arg(long)]
+    pub limit: Option<usize>,
+    /// Show only the memory files and skills.
+    #[arg(long, conflicts_with = "context_only")]
+    pub memory_only: bool,
+    /// Show only the conversation.
+    #[arg(long)]
+    pub context_only: bool,
 }
 
 /// A fork to make.

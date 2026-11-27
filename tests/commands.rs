@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 const BREAKPOINTS: &str = "task release\n  let version = \"2.4\"\n  do \"Cut tmp-release and build it.\"\n  if ask \"Do the tests pass?\"\n    do \"Tag the release.\"\n\non edit \"CHANGELOG.md\"\n  do \"Check the changelog.\"\n\nstart release\n";
 
@@ -403,4 +403,69 @@ fn answer_at_an_ask_breakpoint_goes_on_without_asking_the_agent_and_forks_there(
     let diff = machine.gdb_ok(&["diff", "s1", "red-run"]);
     assert_has(&diff, "line 4    debugger answer");
     assert_has(&diff, "answer no by fork");
+}
+
+#[test]
+fn agent_shows_the_agents_conversation_and_memory_at_a_point() {
+    let machine = Machine::new();
+    let run = machine.start(BREAKPOINTS, "s1");
+    let transcript = machine.project().join("session.jsonl");
+    let payload = json!({
+        "session_id": "s1",
+        "hook_event_name": "Stop",
+        "cwd": machine.project(),
+        "transcript_path": transcript,
+    });
+    let ran = machine.rookrt(&["hook", "claude", "Stop"], &payload.to_string());
+    assert!(ran.is_ok, "the hook failed: {}", ran.stderr);
+    let step: Json = serde_json::from_str(&ran.stdout).unwrap();
+    let step = step["reason"].as_str().unwrap().to_string();
+    let config = machine.root.path.join("home/.claude");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("CLAUDE.md"), "Keep it short.").unwrap();
+    std::fs::write(machine.project().join("CLAUDE.md"), "Run make test first.").unwrap();
+    let lines = [
+        json!({"type": "user", "timestamp": "2020-01-01T00:00:00Z",
+               "message": {"role": "user", "content": "release it"}}),
+        json!({"type": "system", "subtype": "compact_boundary", "timestamp": "2020-01-01T00:00:01Z"}),
+        json!({"type": "user", "timestamp": "2020-01-01T00:00:02Z", "isMeta": true,
+               "message": {"role": "user", "content": format!("Stop hook feedback:\n{step}")}}),
+        json!({"type": "assistant", "timestamp": "2020-01-01T00:00:03Z",
+               "message": {"model": "claude-opus-5-5", "usage": {"input_tokens": 30, "output_tokens": 4},
+                           "content": [{"type": "tool_use", "id": "t1", "name": "Bash",
+                                        "input": {"command": "git checkout -b tmp-release"}}]}}),
+    ];
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    std::fs::write(&transcript, text).unwrap();
+    let shown = machine.gdb_ok(&["agent", "s1"]);
+    assert_has(&shown, "claude agent on claude-opus-5-5, after event #");
+    assert_has(&shown, ": 34 tokens in its context window\n");
+    assert_has(&shown, "[0] user\n    release it\n");
+    assert_has(
+        &shown,
+        "-- compacted: the entries above are no longer in the window as themselves\n",
+    );
+    assert_has(&shown, "[2] system  (the program's)\n");
+    assert_has(
+        &shown,
+        "[3] toolCall Bash\n    git checkout -b tmp-release\n",
+    );
+    assert_has(&shown, "Keep it short.");
+    assert_has(&shown, "Run make test first.");
+    let context_only = machine.gdb_ok(&["agent", "s1", "--context-only"]);
+    assert!(!context_only.contains("Run make test first."));
+    let memory_only = machine.gdb_ok(&["agent", "s1", "--memory-only"]);
+    assert!(!memory_only.contains("release it"));
+    assert_has(&memory_only, "project ");
+    let as_json = machine.gdb_json(&["agent", run.as_str(), "--seq", "1"]);
+    assert_eq!(as_json["body"]["seq"], 1);
+    assert_eq!(as_json["body"]["entries"].as_array().unwrap().len(), 4);
+    assert_eq!(as_json["body"]["entries"][2]["fromProgram"], false);
+    let at_end = machine.gdb_json(&["agent", "s1"]);
+    assert_eq!(at_end["body"]["entries"][2]["fromProgram"], true);
+    assert_eq!(at_end["body"]["entries"][0]["isCompactedAway"], true);
+    std::fs::remove_file(&transcript).unwrap();
+    let gone = machine.gdb_ok(&["agent", "s1"]);
+    assert_has(&gone, "The transcript ");
+    assert_has(&gone, "cannot be read");
 }

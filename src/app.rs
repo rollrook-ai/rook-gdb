@@ -1,10 +1,12 @@
-use crate::cli::{Command as CliCommand, ForkArgs, InfoWhat, Options, ResumeArgs, StartArgs};
+use crate::cli::{
+    AgentArgs, Command as CliCommand, ForkArgs, InfoWhat, Options, ResumeArgs, StartArgs,
+};
 use crate::link::{Link, LinkError};
 use crate::local::LocalLink;
 use crate::pane::PaneTyper;
 use crate::render::Renderer;
 use crate::roost::{RelayLink, Roost};
-use rookrt_core::{BreakTarget, Context, ForkChange, RunDiff};
+use rookrt_core::{AgentContext, BreakTarget, Context, ForkChange, RunDiff};
 use rookrt_debug::{
     AnswerBody, BreakpointListBody, Command, EvaluateBody, EventMessage, EventName, EventsBody,
     Exchange, ForkBody, InspectBody, Request, ResumeBody, SetVariableBody,
@@ -159,6 +161,7 @@ impl App {
                 json!({ "seq": seq, "at": at }),
                 |body| Ok(Renderer::context(&App::body::<Context>(body)?)),
             ),
+            CliCommand::Agent(args) => self.agent(&args),
             CliCommand::Fork(args) => self.fork(&args),
             CliCommand::Diff { agent, other, base } => self.show(
                 &agent,
@@ -341,6 +344,23 @@ impl App {
             shown = "Nothing to go on from: the run is not stopped.\n".to_string();
         }
         Ok(shown + &text)
+    }
+
+    fn agent(&self, args: &AgentArgs) -> Result<String, AppError> {
+        let is_styled = Renderer::is_styled();
+        self.show(
+            &args.agent,
+            Command::AgentContext,
+            json!({ "seq": args.seq, "at": args.at, "job": args.job, "limit": args.limit }),
+            |body| {
+                Ok(Renderer::agent_context(
+                    &App::body::<AgentContext>(body)?,
+                    !args.memory_only,
+                    !args.context_only,
+                    is_styled,
+                ))
+            },
+        )
     }
 
     fn fork(&self, args: &ForkArgs) -> Result<String, AppError> {

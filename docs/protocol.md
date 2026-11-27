@@ -1,6 +1,6 @@
 # The debug protocol, version 1
 
-rook-gdb and rookrt speak a protocol shaped like the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/specification) (DAP): the same envelope, the same framing, DAP's own requests and events for what DAP already has words for, and requests of rookrt's own for what it has not (answering in the agent's place, the context at a point, forking, diffing). A DAP client can attach to rookrt's socket as it is; `rook-gdb dap` adds what an editor needs to find the run. The Rust types are in rookrt's `crates/rookrt-debug` (`protocol.rs`); rookrt's server is `session.rs` and `server.rs` there.
+rook-gdb and rookrt speak a protocol shaped like the [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/specification) (DAP): the same envelope, the same framing, DAP's own requests and events for what DAP already has words for, and requests of rookrt's own for what it has not (answering in the agent's place, the context at a point, the agent's own context window and memory, forking, diffing). A DAP client can attach to rookrt's socket as it is; `rook-gdb dap` adds what an editor needs to find the run. The Rust types are in rookrt's `crates/rookrt-debug` (`protocol.rs`); rookrt's server is `session.rs` and `server.rs` there.
 
 ## Where it runs
 
@@ -27,7 +27,8 @@ Events carry `logSeq`, the event of the run's log they came from. A connection t
 | thread | the session's own agent (id 1, `agent`), and each subagent running a job (`job j1 (task)`); ids are rookrt's thread numbers plus one. A job run in turn is frames on the thread that started it. The run stops and goes on as one: `allThreadsStopped` and `allThreadsContinued` are always true |
 | stack frame | a frame of a task or handler, innermost first; `id` is rookrt's frame id, unique in the run; `line`, `column`, `endLine`, `endColumn` the span of its next instruction; `instructionPointerReference` is `FUNCTION:PC`, as `context` takes it; `lineText` the line's source |
 | source | the program's source, carried in the rookbin: `sourceReference` 1, read with `source` |
-| scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, and the frame's `error` and `subject`), `Globals` |
+| scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, and the frame's `error` and `subject`), `Agent` (below), `Globals` |
+| scope `Agent` | the agent of the frame's thread, as it is now: `model`; `context` (`N entries · T tokens`), whose parts are the conversation's entries, `[index] role` with the entry's text, newest last; `memory` (`N files`), whose parts are the memory files, each by its path with its text. Marked `expensive`, as reading it reads the agent's transcript; it is what `agentContext` gives at the end |
 | variable | a name's value: text quoted (`"2.4"`), a list as JSON, an answer `yes` or `no`, a command `ok, exit 0`, a job `job j1 (done): …`; `type` is the kind. A list's items (`[0]`…), a command's `ok`, `out` and `code`, a job's `status`, `result` and `error` are its parts, read with its `variablesReference` |
 | line breakpoint | `break LINE`: stops before the statements on a line; `setBreakpoints` |
 | exception filter `ask` | `break ask`: stops before every question; `setExceptionBreakpoints` with `filters: ["ask"]` |
@@ -77,9 +78,28 @@ rookrt's own:
 | `context` | `seq`, or `at` (`FUNCTION:PC` or `FUNCTION:PC#HIT`), or neither for the end | the context at the point, as `rookrt context` prints it ([rookrt's data-flow.md](https://github.com/rollrook-ai/rookrt/blob/main/docs/data-flow.md)) |
 | `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
 | `diff` | `other`, `base` (the served run by default) | the diff, as `rookrt diff` prints it |
+| `agentContext` | `seq`, or `at`, or neither for the end (as `context`); `job`, for that job's subagent; `limit`, at most this many entries (200 when left out, 1000 at most) | what the agent had in its context window at the point, and the memory its harness loads, as `rookrt agent-context` prints it (below) |
 | `events` | `afterSeq` | `events` the run wrote after it, as protocol events, and `lastSeq`; with no `afterSeq`, only `lastSeq` |
 
 `addBreakpoint` and `removeBreakpoint` add or remove one breakpoint, so `rook-gdb break`, `watch`, `delete` and `clear` take one round trip each, through roost too; an editor uses DAP's replacing requests.
+
+## The agent's context
+
+`agentContext` reads the agent's own side of the run: its conversation, from the transcript its harness writes (Claude Code's session jsonl, Codex's rollout), as it stood at the point, and the instruction and memory files its harness loads for the project. rookrt learns where they are from the agent's hooks. The body:
+
+| Field | Is |
+|---|---|
+| `harness`, `model` | the harness (`claude`, `codex`); the model of the agent's last model call before the point |
+| `seq`, `atMs` | the point's event and its time; transcript lines after it are left out, but at the end |
+| `transcript` | the transcript read |
+| `contextTokens` | what the window held at the agent's last model call before the point; `null` when unknown |
+| `entries` | the latest entries, oldest first, each `{"index", "atMs", "role", "text", "tool", "isTruncated", "fromProgram", "isCompactedAway"}`: `role` one of `user`, `assistant`, `thinking`, `toolCall`, `toolResult`, `system`, `summary` (a compaction's summary); `tool` the tool of a call or result, a call's `text` its input in short; `fromProgram` a prompt rookrt handed the agent; `isCompactedAway` an entry before the last compaction, no longer in the window as itself |
+| `omitted` | how many entries before them are left out |
+| `memory` | each file the harness loads, in its order: `{"scope", "path", "text", "bytes", "isTruncated", "changedAfter"}`, `scope` one of `user`, `project`, `local`, `rules`, `auto` |
+| `skills` | each skill installed: `{"name", "path", "description"}` |
+| `problem` | why the conversation could not be read, in one sentence (no transcript known yet, a transcript gone); `null` when it was. The request does not fail for it: the rest comes back |
+
+The body stays under 200,000 characters, so a relay through roost carries it whole: texts are cut (an entry's to 4,000 characters, a memory file's to 16,000) and the oldest entries left out first. Which files and which transcript lines are read is in [rookrt's data-flow.md](https://github.com/rollrook-ai/rookrt/blob/main/docs/data-flow.md#the-agents-context-and-memory).
 
 ## Events
 
@@ -131,3 +151,7 @@ The token is read from `~/.config/rook/connect.json` (`$XDG_CONFIG_HOME/rook/con
 ## Versioning
 
 This is version 1. Requests, arguments, body fields and events are only added; a request is never renamed or given another meaning. A change an old client would misread is a new version of this page.
+
+| Added | Version |
+|---|---|
+| `agentContext`, and the `Agent` scope of every frame | stays 1: an old client never sends the request, and shows the scope as any other |

@@ -11,8 +11,8 @@ name = "rook-gdb"
 path = "src/main.rs"
 
 [dependencies]
-rookrt-core = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "6416e09" }
-rookrt-debug = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "6416e09" }
+rookrt-core = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "bae5cc3" }
+rookrt-debug = { git = "https://github.com/rollrook-ai/rookrt.git", rev = "bae5cc3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
