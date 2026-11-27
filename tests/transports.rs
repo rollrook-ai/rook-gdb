@@ -260,6 +260,8 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             "version=2.4",
             "--arg",
             "notes=a=b",
+            "--args",
+            r#"{"files": ["a", "b"], "signed": true, "version": "2.3"}"#,
         ]);
         assert_has(&straight, "Its program runs straight on;");
         let wrong = machine.gdb(&[
@@ -269,6 +271,22 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         assert_eq!(
             wrong.stderr,
             "rook-gdb: --arg takes NAME=VALUE, not \"version\"\n"
+        );
+        let wrong = machine.gdb(&[
+            "start",
+            "release",
+            "--name",
+            "ship",
+            "--rook",
+            "studio",
+            "--cwd",
+            "/src/app",
+            "--args",
+            r#"{"version": 2}"#,
+        ]);
+        assert_eq!(
+            wrong.stderr,
+            "rook-gdb: --args gives version a value that is not a string, an array of strings or a boolean\n"
         );
         let bad = machine.gdb(&["break", "ship", "99"]);
         assert_eq!(bad.stderr, "rook-gdb: no statement is on line 99\n");
@@ -303,7 +321,8 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             &json!({"kind": "spawn", "rook": "studio", "text": "",
                     "options": {"cwd": "/src/app", "harness": "claude", "playbook": "release",
                                 "debug": true, "name": "ship", "stop_on_entry": false,
-                                "args": {"version": "2.4", "notes": "a=b"}}}),
+                                "args": {"version": "2.4", "notes": "a=b",
+                                         "files": ["a", "b"], "signed": true}}}),
         ]
     );
 }

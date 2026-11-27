@@ -217,6 +217,10 @@ pub struct StartArgs {
     /// `NAME=VALUE`; repeatable, one for each parameter.
     #[arg(long = "arg", value_name = "NAME=VALUE")]
     pub list_args: Vec<String>,
+    /// The values for the start task's parameters as a JSON object, each a string, an array of
+    /// strings or a boolean; an `--arg` for the same name wins.
+    #[arg(long = "args", value_name = "JSON")]
+    pub args_json: Option<String>,
     /// The session's first prompt.
     pub list_prompt: Vec<String>,
 }

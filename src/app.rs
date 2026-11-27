@@ -414,7 +414,7 @@ impl App {
         if args.no_stop_on_entry {
             body["options"]["stop_on_entry"] = json!(false);
         }
-        let map_args = App::run_arguments(&args.list_args)?;
+        let map_args = App::run_arguments(args)?;
         if !map_args.is_empty() {
             body["options"]["args"] = json!(map_args);
         }
@@ -458,11 +458,31 @@ impl App {
         Ok(started + &next)
     }
 
-    /// The run's arguments from `--arg NAME=VALUE`, each value as text; a later one for a name
-    /// wins.
-    fn run_arguments(list_specs: &[String]) -> Result<BTreeMap<String, String>, AppError> {
+    /// The run's arguments from `--args`, a JSON object, then `--arg NAME=VALUE`, whose value is
+    /// text and wins over the object's for its name.
+    fn run_arguments(args: &StartArgs) -> Result<BTreeMap<String, Json>, AppError> {
         let mut map_args = BTreeMap::new();
-        for spec in list_specs {
+        if let Some(text) = &args.args_json {
+            let value: Json = serde_json::from_str(text)
+                .map_err(|error| AppError::Usage(format!("--args is not JSON: {error}")))?;
+            let Json::Object(map_json) = value else {
+                return Err(AppError::Usage(
+                    "--args is a JSON object mapping each parameter to its value".to_string(),
+                ));
+            };
+            for (name, value) in map_json {
+                let is_list_of_text = value
+                    .as_array()
+                    .is_some_and(|list_items| list_items.iter().all(Json::is_string));
+                if !(value.is_string() || value.is_boolean() || is_list_of_text) {
+                    return Err(AppError::Usage(format!(
+                        "--args gives {name} a value that is not a string, an array of strings or a boolean"
+                    )));
+                }
+                map_args.insert(name, value);
+            }
+        }
+        for spec in &args.list_args {
             let Some((name, value)) = spec
                 .split_once('=')
                 .filter(|(name, _)| !name.trim().is_empty())
@@ -471,7 +491,7 @@ impl App {
                     "--arg takes NAME=VALUE, not {spec:?}"
                 )));
             };
-            map_args.insert(name.trim().to_string(), value.to_string());
+            map_args.insert(name.trim().to_string(), json!(value));
         }
         Ok(map_args)
     }

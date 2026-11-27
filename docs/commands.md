@@ -13,11 +13,11 @@ Every command but `start` and `dap` names the agent it acts on. rook-gdb looks f
 
 ## Starting
 
-`rook-gdb start <playbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [--arg NAME=VALUE ...] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the playbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
+`rook-gdb start <playbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [--arg NAME=VALUE ...] [--args JSON] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the playbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
 
 The program stops at entry: once the session starts, its run is stopped before its first statement, before any `on start` handler or the start task, so breakpoints can be set before anything runs. The agent works on its first prompt as it would, and is handed nothing until you go on: `continue` runs to the first breakpoint, `step` stops at the first statement. `--no-stop-on-entry` runs the program straight on instead.
 
-When the playbook's program starts a task that takes parameters, give each a value with `--arg NAME=VALUE` (repeatable; the value is text). The spawn carries them as `args`, and the rook hands them to the run, which does not start without a value for each parameter (`task release takes version; give it a value`) or with one for a parameter the task does not take.
+When the playbook's program starts a task that takes parameters, give each a value with `--arg NAME=VALUE` (repeatable; the value is text), or all of them with `--args '{"version": "2.4", "files": ["a"], "signed": true}'`, whose values are strings (text), arrays of strings (lists) or booleans (yes or no); an `--arg` wins over `--args` for its name. The spawn carries them as `args`, and the rook hands them to the run, which does not start without a value for each parameter (`task release takes version; give it a value`) or with one for a parameter the task does not take.
 
 ```
 $ rook-gdb start release --name ship --rook studio --cwd /src/app "Ship version 2.4."
