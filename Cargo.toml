@@ -20,6 +20,10 @@ clap = { version = "4", features = ["derive", "env"] }
 ureq = { version = "2", features = ["native-tls"] }
 native-tls = "0.2"
 
+# Linux builds are static musl binaries, so OpenSSL is built into them rather than found on the machine.
+[target.'cfg(target_os = "linux")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
 [dev-dependencies]
 rookcc = { git = "https://github.com/rollrook-ai/rookcc.git", rev = "0ea0141", default-features = false }
 
