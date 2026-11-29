@@ -78,7 +78,7 @@ fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
     let machine = Machine::new();
     machine.start(RELEASE, "s1");
     let (mut child, mut editor) = open_editor(&machine);
-    let initialized = editor.request("initialize", json!({"adapterID": "rooklang"}));
+    let initialized = editor.request("initialize", json!({"adapterID": "runa"}));
     assert_eq!(initialized["body"]["supportsDataBreakpoints"], true);
     let early = editor.request("threads", Json::Null);
     assert_eq!(early["success"], false);
@@ -87,7 +87,7 @@ fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
     editor.until(|message| message["event"] == "initialized");
     let set = editor.request(
         "setBreakpoints",
-        json!({"source": {"name": "pb.rook"}, "breakpoints": [{"line": 4}, {"line": 1000}]}),
+        json!({"source": {"name": "pb.runa"}, "breakpoints": [{"line": 4}, {"line": 1000}]}),
     );
     assert_eq!(set["body"]["breakpoints"][0]["verified"], true);
     assert_eq!(set["body"]["breakpoints"][1]["verified"], false);
@@ -165,7 +165,7 @@ fn attach_without_stop_on_entry_moves_a_run_on_from_entry() {
     machine.start_at_entry(RELEASE, "s1");
     assert_eq!(machine.stop("s1"), None);
     let (mut child, mut editor) = open_editor(&machine);
-    editor.request("initialize", json!({"adapterID": "rooklang"}));
+    editor.request("initialize", json!({"adapterID": "runa"}));
     let attached = editor.request("attach", json!({"agent": "s1", "stopOnEntry": false}));
     assert_eq!(attached["success"], true);
     editor.until(|message| message["event"] == "continued");

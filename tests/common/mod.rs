@@ -151,7 +151,7 @@ impl Machine {
     }
 
     fn start_with(&self, source: &str, session: &str, list_extra: &[&str]) -> String {
-        let build = Compiler::build(&SourceFile::new(Some("pb.rook".to_string()), source));
+        let build = Compiler::build(&SourceFile::new(Some("pb.runa".to_string()), source));
         let rookbin = build
             .rookbin
             .unwrap_or_else(|| panic!("does not compile: {:#?}", build.analysis.list_diagnostics));

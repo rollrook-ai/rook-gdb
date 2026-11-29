@@ -1,6 +1,6 @@
 [package]
 name = "rook-gdb"
-description = "The RookLang debugger: stops, inspects, changes, forks and compares playbook runs, on this machine or through roost"
+description = "The Runa debugger: stops, inspects, changes, forks and compares playbook runs, on this machine or through roost"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"

@@ -20,9 +20,9 @@ An **exchange** is what one request gave, in one JSON object: `{"response": {...
 
 Events carry `logSeq`, the event of the run's log they came from. A connection that has sent `attach` is told every event the run writes from then on, whoever's input wrote it, the agent's hooks included; any other connection is told only those its own requests caused. A client without a socket catches up with `events` (below), from the last `logSeq` it saw.
 
-## RookLang on DAP
+## Runa on DAP
 
-| DAP | RookLang |
+| DAP | Runa |
 |---|---|
 | thread | the session's own agent (id 1, `agent`), and each subagent running a job (`job j1 (task)`); ids are rookrt's thread numbers plus one. A job run in turn is frames on the thread that started it. The run stops and goes on as one: `allThreadsStopped` and `allThreadsContinued` are always true |
 | stack frame | a frame of a task or handler, innermost first; `id` is rookrt's frame id, unique in the run; `line`, `column`, `endLine`, `endColumn` the span of its next instruction; `instructionPointerReference` is `FUNCTION:PC`, as `context` takes it; `lineText` the line's source |
@@ -56,7 +56,7 @@ DAP's:
 | `stackTrace` | `threadId`, `startFrame`, `levels` | `stackFrames`, `totalFrames` |
 | `scopes` | `frameId` | `scopes` |
 | `variables` | `variablesReference` | `variables` |
-| `source` | `sourceReference` | `content`, `mimeType` (`text/x-rooklang`) |
+| `source` | `sourceReference` | `content`, `mimeType` (`text/x-rooklang`, the type Runa source keeps from its old name) |
 | `setBreakpoints` | `breakpoints`: `[{"line"}]` | `breakpoints`: `id`, `verified`, `line`, `message` |
 | `setExceptionBreakpoints` | `filters`, `filterOptions` | `breakpoints` |
 | `dataBreakpointInfo` | `name` | `dataId`, `description`, `accessTypes` (`write`), `canPersist` |

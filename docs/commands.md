@@ -165,7 +165,7 @@ skills:
 `rook-gdb dap` speaks the Debug Adapter Protocol on stdin and stdout. It answers `initialize` itself; `attach` with `{"agent": "<name>"}` finds the run as any command does, on this machine or through roost, and from then every request goes to the run and every event it writes comes back within a second. `attach` with `"stopOnEntry": false` also goes on with a run stopped at entry, as `continue` would. An editor extension runs it as its debug adapter executable, with an attach configuration naming the agent:
 
 ```json
-{"type": "rooklang", "request": "attach", "name": "Debug ship", "agent": "ship"}
+{"type": "runa", "request": "attach", "name": "Debug ship", "agent": "ship"}
 ```
 
 Every frame's scopes also hold `Agent`: the agent's `model`, its `context` (each entry of its conversation) and its `memory` (each file), as they are now. Line breakpoints are DAP's; `ask` and event breakpoints are the exception filters `ask` and `event` (its condition `edit CHANGELOG.md`); watches are data breakpoints. [protocol.md](protocol.md) has the whole mapping.

@@ -1,4 +1,4 @@
-//! rook-gdb, the RookLang debugger: it stops a playbook's run where you ask, shows where it is
+//! rook-gdb, the Runa debugger: it stops a playbook's run where you ask, shows where it is
 //! and what it knows, changes it, and forks and compares runs, speaking rookrt's debug protocol
 //! to a run on this machine or, through roost, on any rook. `rook-gdb dap` speaks the Debug
 //! Adapter Protocol, for an editor.

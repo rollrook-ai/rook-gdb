@@ -1,7 +1,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-/// The RookLang debugger: stop a playbook's run, see where it is and what it knows, change it,
+/// The Runa debugger: stop a playbook's run, see where it is and what it knows, change it,
 /// and fork and compare runs, on this machine or on any rook roost reaches.
 #[derive(Debug, Parser)]
 #[command(name = "rook-gdb", version)]
