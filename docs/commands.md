@@ -30,7 +30,7 @@ run ship-1795688652123 of cookbook release, debug mode: stopped at entry, before
 
 ## Breakpoints
 
-`break <agent> <line>`, `break <agent> ask`, `break <agent> on <event> [pattern]` (`start`, `edit`, `command`, `prompt`, `idle`; the pattern a glob on what set the handler off), `watch <agent> <name>`, `info breakpoints <agent>`, `delete <agent> <number>`, `clear <agent> <line>`.
+`break <agent> <line>` (a line of the entry), `break <agent> <file>:<line>`, `break <agent> ask`, `break <agent> on <event> [pattern]` (`start`, `edit`, `command`, `prompt`, `idle`; the pattern a glob on what set the handler off), `watch <agent> <name>`, `info breakpoints <agent>`, `delete <agent> <number>`, `clear <agent> <line>` or `clear <agent> <file>:<line>`, `list <agent> [<line> | <file>:<line> | <file>]`.
 
 ```
 $ runa-gdb break ship 3
@@ -48,6 +48,32 @@ Num  What                        Hits
 ```
 
 A line with no statement is refused: `runa-gdb: no statement is on line 99`.
+
+In a cookbook of many files, a file is named by its path from the cookbook root (`optimize/diagnose.runa`), the end of that path when only one file ends so (`diagnose.runa`), or its module (`optimize.diagnose`); a bare line is the entry's, as in a program of one file. Wherever runa-gdb shows a place in another file than the entry (a breakpoint, a stop, a frame, what a thread waits on, the trace), it names the file; a place in the entry shows its line alone, as before.
+
+```
+$ runa-gdb break ship optimize/diagnose.runa:5
+Breakpoint 1 at optimize/diagnose.runa line 5:
+     5    do "Diagnose {signal} above {threshold}."
+$ runa-gdb info breakpoints ship
+Num  What                        Hits
+1    optimize/diagnose.runa:5    0    do "Diagnose {signal} above {threshold}."
+$ runa-gdb backtrace ship
+#0  optimize.diagnose.diagnose  optimize/diagnose.runa line 5    do "Diagnose {signal} above {threshold}."
+      found = "memory"
+      signal = "memory"
+#1  main                        line 5    run diagnose("memory")
+$ runa-gdb list ship
+optimize/diagnose.runa:
+     1  let threshold = "0.8"
+     2  
+     3  task diagnose(signal)
+     4    let found = signal
+>    5    do "Diagnose {signal} above {threshold}."
+     6    do "Done diagnosing."
+```
+
+`list` shows ten lines of a file around a line, the line the run is stopped before marked `>`: where the run is stopped when no place is given, else the line of the entry, the `file:line`, or the top of the file named.
 
 ## Going on
 
@@ -67,7 +93,7 @@ Stopped at watch 3 on check in build:
 
 ## Looking
 
-`print <agent> <name> [--job J]` (a variable, a part as `check.out` or `issues[0]`, a global, `error`, `subject`, `agent.model`, `agent.harness`), `backtrace <agent> [--job J]`, `inspect <agent>`, `events <agent> [--after N]`.
+`print <agent> <name> [--job J]` (a variable, a part as `check.out` or `issues[0]`, a global (of the frame's module by its own name, another module's as `module.name`), `error`, `subject`, `agent.model`, `agent.harness`), `backtrace <agent> [--job J]`, `inspect <agent>`, `events <agent> [--after N]`.
 
 ```
 $ runa-gdb backtrace ship

@@ -25,12 +25,12 @@ Events carry `logSeq`, the event of the run's log they came from. A connection t
 | DAP | Runa |
 |---|---|
 | thread | the session's own agent (id 1, `agent`), and each subagent running a job (`job j1 (task)`); ids are runa-rt's thread numbers plus one. A job run in turn is frames on the thread that started it. The run stops and goes on as one: `allThreadsStopped` and `allThreadsContinued` are always true |
-| stack frame | a frame of a task or handler, innermost first; `id` is runa-rt's frame id, unique in the run; `line`, `column`, `endLine`, `endColumn` the span of its next instruction; `instructionPointerReference` is `FUNCTION:PC`, as `context` takes it; `lineText` the line's source |
-| source | the program's source, carried in the runa-bin: `sourceReference` 1, read with `source` |
+| stack frame | a frame of a task or handler, innermost first; `id` is runa-rt's frame id, unique in the run; `line`, `column`, `endLine`, `endColumn` the span of its next instruction; `instructionPointerReference` is `FUNCTION:PC`, as `context` takes it; `lineText` the line's source; `file` and `source` the file it is in |
+| source | one of the program's files, carried in the runa-bin's `sources`: `name` its path from the cookbook root (`optimize/diagnose.runa`), `sourceReference` 1 for the entry and one more for each file after it, read with `source` |
 | scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, and the frame's `error` and `subject`), `Agent` (below), `Globals` |
 | scope `Agent` | the agent of the frame's thread, as it is now: `model`; `context` (`N entries · T tokens`), whose parts are the conversation's entries, `[index] role` with the entry's text, newest last; `memory` (`N files`), whose parts are the memory files, each by its path with its text. Marked `expensive`, as reading it reads the agent's transcript; it is what `agentContext` gives at the end |
 | variable | a name's value: text quoted (`"2.4"`), a list as JSON, an answer `yes` or `no`, a command `ok, exit 0`, a job `job j1 (done): …`; `type` is the kind. A list's items (`[0]`…), a command's `ok`, `out` and `code`, a job's `status`, `result` and `error` are its parts, read with its `variablesReference` |
-| line breakpoint | `break LINE`: stops before the statements on a line; `setBreakpoints` |
+| line breakpoint | `break LINE` (the entry's) or `break FILE:LINE`: stops before the statements on a line of a file; `setBreakpoints`, one file at a time |
 | exception filter `ask` | `break ask`: stops before every question; `setExceptionBreakpoints` with `filters: ["ask"]` |
 | exception filter `event`, with a condition | `break on EVENT [PATTERN]`: stops before a handler an event sets off; `setExceptionBreakpoints` with `filterOptions: [{"filterId": "event", "condition": "edit CHANGELOG.md"}]`, one per breakpoint |
 | data breakpoint | `watch NAME`: stops after a write of a variable of that name, in any frame; `dataId` is the name; `dataBreakpointInfo`, `setDataBreakpoints` |
@@ -40,7 +40,7 @@ Events carry `logSeq`, the event of the run's log they came from. A connection t
 
 A reference (`variablesReference`) is worked out from the run, not kept, so it means the same on every connection and in `debug-request`, which keeps nothing; a part reference names its variable by its place among its scope's names, so it holds while the run stays stopped, as DAP asks.
 
-The `set…Breakpoints` requests replace every breakpoint of their kind, as DAP's do: those not asked for are removed, those already set kept, the rest set. Each is a debugger input of its own in the run's log. A line with no statement is refused: its breakpoint comes back `verified: false` with the reason.
+The `set…Breakpoints` requests replace every breakpoint of their kind, as DAP's do: those not asked for are removed, those already set kept, the rest set; `setBreakpoints` only those of the file its `source` names. Each is a debugger input of its own in the run's log. A line with no statement is refused: its breakpoint comes back `verified: false` with the reason.
 
 ## Requests
 
@@ -56,8 +56,8 @@ DAP's:
 | `stackTrace` | `threadId`, `startFrame`, `levels` | `stackFrames`, `totalFrames` |
 | `scopes` | `frameId` | `scopes` |
 | `variables` | `variablesReference` | `variables` |
-| `source` | `sourceReference` | `content`, `mimeType` (`text/x-runa`) |
-| `setBreakpoints` | `breakpoints`: `[{"line"}]` | `breakpoints`: `id`, `verified`, `line`, `message` |
+| `source` | `sourceReference`, or `source` (`sourceReference`, `name` or `path`); the entry when neither | `content`, `mimeType` (`text/x-runa`) |
+| `setBreakpoints` | `source` (`sourceReference`, `name` or `path`; the entry when left out), `breakpoints`: `[{"line"}]` | `breakpoints`: `id`, `verified`, `line`, `file`, `message` |
 | `setExceptionBreakpoints` | `filters`, `filterOptions` | `breakpoints` |
 | `dataBreakpointInfo` | `name` | `dataId`, `description`, `accessTypes` (`write`), `canPersist` |
 | `setDataBreakpoints` | `breakpoints`: `[{"dataId"}]` | `breakpoints` |
@@ -70,10 +70,10 @@ runa-rt's own:
 
 | Request | Arguments | Body |
 |---|---|---|
-| `inspect` | | `run`: the run as `runa-rt status --json` shows it (status, threads with frames and variables, what each waits on, breakpoints, stepping, where it stopped, jobs, its last 40 events); `lines`: the text of each line it names |
-| `breakpoints` | | `breakpoints` as runa-rt keeps them (`id`, `target`, `places`, `hits`), `lines` |
-| `addBreakpoint` | `target`: `{"type": "line", "line": 5}`, `{"type": "ask"}`, `{"type": "event", "event": "edit", "pattern": "*.md"}`, `{"type": "watch", "name": "version"}` | as `breakpoints`, with `added` |
-| `removeBreakpoint` | `{"id"}` or `{"line"}` | as `breakpoints` |
+| `inspect` | | `run`: the run as `runa-rt status --json` shows it (status, threads with frames and variables, what each waits on, breakpoints, stepping, where it stopped, jobs, its last 40 events, and `entry`, the entry file's name); `lines`: the text of each line of the entry it names; `files`: the text of each line it names, file by file (`{"optimize/diagnose.runa": {"5": "…"}}`) |
+| `breakpoints` | | `breakpoints` as runa-rt keeps them (`id`, `target`, `places`, `hits`), `lines`, `files`, `entry` |
+| `addBreakpoint` | `target`: `{"type": "line", "line": 5}` (the entry's), `{"type": "line", "line": 5, "file": "optimize/diagnose.runa"}`, `{"type": "ask"}`, `{"type": "event", "event": "edit", "pattern": "*.md"}`, `{"type": "watch", "name": "version"}` | as `breakpoints`, with `added` |
+| `removeBreakpoint` | `{"id"}`, or `{"line"}` with `file` for a file other than the entry | as `breakpoints` |
 | `answer` | `value` (JSON: `true`, `["a"]`, `"text"`), `why`, `job` | `pending`: what the thread waits on, the answer in it; `stopped`: whether the run is stopped, so it takes the answer as it goes on rather than as the agent ends its turn |
 | `context` | `seq`, or `at` (`FUNCTION:PC` or `FUNCTION:PC#HIT`), or neither for the end | the context at the point, as `runa-rt context` prints it ([runa-rt's data-flow.md](https://github.com/rollrook-ai/runa-rt/blob/main/docs/data-flow.md)) |
 | `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
@@ -101,13 +101,15 @@ runa-rt's own:
 
 The body stays under 200,000 characters, so a relay through roost carries it whole: texts are cut (an entry's to 4,000 characters, a memory file's to 16,000) and the oldest entries left out first. Which files and which transcript lines are read is in [runa-rt's data-flow.md](https://github.com/rollrook-ai/runa-rt/blob/main/docs/data-flow.md#the-agents-context-and-memory).
 
+A file is named by its path as the runa-bin's `sources` name it, which every `file` in a reply is; a request may also name it by the end of that path when only one file ends so (`diagnose.runa`), by a longer path ending in it (an editor's absolute path), or by its module (`optimize.diagnose`). A name that fits no file, or more than one, is refused, listing the files. Every `file` beside a `line` names the file of that line; in a program of one file it is that file's name.
+
 ## Events
 
 | Event | From the log | Body |
 |---|---|---|
-| `stopped` | `paused` | `reason` (`breakpoint`, `data breakpoint`, `step`, `pause`, `entry` for a run stopped as it starts and for a fork at its point), `description` in runa-rt's words (`breakpoint 2`, `watch 3 on version`, `next`, `entry`, `fork`), `threadId`, `allThreadsStopped`, `hitBreakpointIds`, `line`, `lineText`, `function` |
+| `stopped` | `paused` | `reason` (`breakpoint`, `data breakpoint`, `step`, `pause`, `entry` for a run stopped as it starts and for a fork at its point), `description` in runa-rt's words (`breakpoint 2`, `watch 3 on version`, `next`, `entry`, `fork`), `threadId`, `allThreadsStopped`, `hitBreakpointIds`, `line`, `file`, `entry` (the entry file's name), `lineText`, `function` |
 | `continued` | `resumed` | `threadId`, `allThreadsContinued`, `by` |
-| `output` | `told` (`console`: `step: …`, `question: …`), `answered` (`console`), `sh` (`stdout`: `$ command (exit 0)`), `warned` (`important`), `unanswered`, `runtime_error`, `run_failed` (`stderr`) | `category`, `output`, `line`, and `data`: the log event as runa-rt wrote it |
+| `output` | `told` (`console`: `step: …`, `question: …`), `answered` (`console`), `sh` (`stdout`: `$ command (exit 0)`), `warned` (`important`), `unanswered`, `runtime_error`, `run_failed` (`stderr`) | `category`, `output`, `line`, `file`, and `data`: the log event as runa-rt wrote it |
 | `terminated` | `finished` (`status: done`; a done run goes on when a handler is set off again), `run_failed` (`failed`) | `status` |
 | `thread` | `job_attached` (`started`), `job_done` (`exited`) | `reason`, `threadId` |
 | `breakpoint` | `breakpoint_set` (`new`), `breakpoint_cleared` (`removed`) | `reason`, `breakpoint` |
