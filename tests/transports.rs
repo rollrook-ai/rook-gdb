@@ -17,7 +17,7 @@ const TOKEN: &str = "secret-token-7f3a";
 fn commands_go_over_the_debug_socket_when_a_server_listens() {
     let machine = Machine::new();
     machine.start(RELEASE, "s1");
-    let mut command = Command::new(rookrt());
+    let mut command = Command::new(runa_rt());
     command
         .arg("--state-dir")
         .arg(machine.state())
@@ -53,7 +53,7 @@ struct Roost {
     map_looks: BTreeMap<String, usize>,
 }
 
-/// Serve roost's routes rook-gdb uses until `/stop`, carrying `caw` requests out as a rook would.
+/// Serve roost's routes runa-gdb uses until `/stop`, carrying `caw` requests out as a rook would.
 fn serve_roost(listener: &TcpListener, machine: &Machine, roost: &Mutex<Roost>) {
     for stream in listener.incoming() {
         let mut stream = stream.unwrap();
@@ -120,7 +120,7 @@ fn route(
             "caw" if body["options"]["command"] == "request" => {
                 let session = body["to"].as_str().unwrap();
                 let request = body["options"]["request"].to_string();
-                let ran = machine.rookrt(
+                let ran = machine.runa_rt(
                     &["debug-request", "--session", session, "--json", &request],
                     "",
                 );
@@ -222,7 +222,7 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         let refused = machine.gdb(&["next", "nobody"]);
         assert_eq!(
             refused.stderr,
-            "rook-gdb: roost knows no agent nobody, and no run of that name or session is kept here\n"
+            "runa-gdb: roost knows no agent nobody, and no run of that name or session is kept here\n"
         );
         let started = machine.gdb_ok(&[
             "start",
@@ -244,7 +244,7 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         );
         assert_has(
             &started,
-            "Its program is paused at entry, before its first statement, once the session starts.\nSet breakpoints with rook-gdb break ship ..., then rook-gdb continue ship (or step ship).\n",
+            "Its program is paused at entry, before its first statement, once the session starts.\nSet breakpoints with runa-gdb break ship ..., then runa-gdb continue ship (or step ship).\n",
         );
         let straight = machine.gdb_ok(&[
             "start",
@@ -270,7 +270,7 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         ]);
         assert_eq!(
             wrong.stderr,
-            "rook-gdb: --arg takes NAME=VALUE, not \"version\"\n"
+            "runa-gdb: --arg takes NAME=VALUE, not \"version\"\n"
         );
         let wrong = machine.gdb(&[
             "start",
@@ -286,10 +286,10 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         ]);
         assert_eq!(
             wrong.stderr,
-            "rook-gdb: --args gives version a value that is not a string, an array of strings or a boolean\n"
+            "runa-gdb: --args gives version a value that is not a string, an array of strings or a boolean\n"
         );
         let bad = machine.gdb(&["break", "ship", "99"]);
-        assert_eq!(bad.stderr, "rook-gdb: no statement is on line 99\n");
+        assert_eq!(bad.stderr, "runa-gdb: no statement is on line 99\n");
         for ran in [&set, &inspected, &started] {
             assert!(!ran.contains(TOKEN));
         }
@@ -340,7 +340,7 @@ fn a_wrong_token_or_a_rook_that_fails_says_so_without_the_token() {
         let failed = machine.gdb(&["inspect", "ship"]);
         assert_eq!(
             failed.stderr,
-            "rook-gdb: the agent's rook did not carry it out (failed): rookrt: session s1 runs no playbook program here\n"
+            "runa-gdb: the agent's rook did not carry it out (failed): runa-rt: session s1 runs no playbook program here\n"
         );
         std::fs::write(
             machine.root.path.join("config/rook/connect.json"),

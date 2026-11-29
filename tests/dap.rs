@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use rookrt_debug::Codec;
+use runa_rt_debug::Codec;
 use serde_json::{Value as Json, json};
 use std::io::BufReader;
 use std::process::{ChildStdin, Command, Stdio};
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 const RELEASE: &str = "task release\n  let version = \"2.4\"\n  do \"Cut tmp-release and build it.\"\n  if ask \"Do the tests pass?\"\n    do \"Tag version {version}.\"\nstart release\n";
 
-/// An editor's end of `rook-gdb dap`.
+/// An editor's end of `runa-gdb dap`.
 struct Editor {
     stdin: ChildStdin,
     messages: Receiver<Json>,
@@ -45,9 +45,9 @@ impl Editor {
     }
 }
 
-/// `rook-gdb dap` on a machine, and the editor's end of it.
+/// `runa-gdb dap` on a machine, and the editor's end of it.
 fn open_editor(machine: &Machine) -> (std::process::Child, Editor) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rook-gdb"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_runa-gdb"));
     command
         .arg("dap")
         .stdin(Stdio::piped())
@@ -74,7 +74,7 @@ fn open_editor(machine: &Machine) -> (std::process::Child, Editor) {
 }
 
 #[test]
-fn the_adapter_speaks_dap_to_an_editor_and_rookrt_behind_it() {
+fn the_adapter_speaks_dap_to_an_editor_and_runa_rt_behind_it() {
     let machine = Machine::new();
     machine.start(RELEASE, "s1");
     let (mut child, mut editor) = open_editor(&machine);

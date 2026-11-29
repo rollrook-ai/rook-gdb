@@ -4,7 +4,7 @@ use std::path::PathBuf;
 /// The Runa debugger: stop a playbook's run, see where it is and what it knows, change it,
 /// and fork and compare runs, on this machine or on any rook roost reaches.
 #[derive(Debug, Parser)]
-#[command(name = "rook-gdb", version)]
+#[command(name = "runa-gdb", version)]
 pub struct Cli {
     /// How the commands reach the run.
     #[command(flatten)]
@@ -20,13 +20,18 @@ pub struct Options {
     /// Print what the run gave as JSON: the response's body and the events.
     #[arg(long, global = true)]
     pub json: bool,
-    /// rookrt's state directory for runs on this machine; else `ROOKRT_STATE_DIR`, else
-    /// `~/.local/state/rookrt`.
+    /// runa-rt's state directory for runs on this machine; else `RUNA_RT_STATE_DIR`, else
+    /// `~/.local/state/runa-rt`.
     #[arg(long, global = true)]
     pub state_dir: Option<PathBuf>,
-    /// The rookrt to run for runs on this machine.
-    #[arg(long, global = true, env = "ROOK_GDB_ROOKRT", default_value = "rookrt")]
-    pub rookrt: PathBuf,
+    /// The runa-rt to run for runs on this machine.
+    #[arg(
+        long,
+        global = true,
+        env = "RUNA_GDB_RUNA_RT",
+        default_value = "runa-rt"
+    )]
+    pub runa_rt: PathBuf,
     /// Only look for the run on this machine.
     #[arg(long, global = true, conflicts_with = "remote")]
     pub local: bool,
@@ -42,7 +47,7 @@ pub struct Options {
 }
 
 /// A command. Every command but `start` and `dap` names the agent it acts on: its name or id on
-/// roost, or here, a session or run rookrt keeps.
+/// roost, or here, a session or run runa-rt keeps.
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Start a session on a rook under the debugger, as an agent of a name.

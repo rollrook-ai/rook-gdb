@@ -1,12 +1,12 @@
 use crate::link::{Link, LinkError};
-use rookrt_debug::{Exchange, Message, Request};
+use runa_rt_debug::{Exchange, Message, Request};
 use serde_json::{Value as Json, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The roost server this machine reports to, as `rook connect` left it in `connect.json`. Its
-/// token goes only into the `Authorization` header; nothing rook-gdb prints carries it.
+/// token goes only into the `Authorization` header; nothing runa-gdb prints carries it.
 pub struct Roost {
     base_url: String,
     token: String,
@@ -14,7 +14,7 @@ pub struct Roost {
 }
 
 /// A run on another machine, reached through roost: each request is a `caw` message to the agent,
-/// which its rook carries out with `rookrt debug-request` and answers with the exchange.
+/// which its rook carries out with `runa-rt debug-request` and answers with the exchange.
 pub struct RelayLink {
     roost: Roost,
     agent_id: String,
@@ -29,7 +29,7 @@ impl Roost {
     pub const ROOST_CONNECT_FILE: &'static str = "connect.json";
     /// How long one HTTP request to roost may take.
     pub const ROOST_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-    /// How often a delivery is looked at while rook-gdb waits for it.
+    /// How often a delivery is looked at while runa-gdb waits for it.
     pub const ROOST_POLL_INTERVAL: Duration = Duration::from_millis(500);
     /// The delivery statuses after which nothing more happens to it.
     pub const ROOST_FINAL_STATUSES: [&'static str; 4] =
@@ -214,7 +214,7 @@ impl Roost {
 }
 
 impl RelayLink {
-    /// How long rook-gdb waits for the agent's rook by default.
+    /// How long runa-gdb waits for the agent's rook by default.
     pub const RELAY_TIMEOUT: Duration = Duration::from_secs(60);
 
     /// A link to an agent's run through roost, sent as a person, waiting the default time.

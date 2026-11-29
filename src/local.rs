@@ -1,6 +1,6 @@
 use crate::link::{Link, LinkError};
-use rookrt_core::RunStore;
-use rookrt_debug::{Codec, Command, DebugServer, Exchange, Message, Request};
+use runa_rt_core::RunStore;
+use runa_rt_debug::{Codec, Command, DebugServer, Exchange, Message, Request};
 use serde_json::Value as Json;
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::time::Duration;
 
-/// A run on this machine: served by `rookrt debug-serve` on its socket when one is listening, else
-/// carried out by `rookrt debug-request`, one request at a time.
+/// A run on this machine: served by `runa-rt debug-serve` on its socket when one is listening, else
+/// carried out by `runa-rt debug-request`, one request at a time.
 pub struct LocalLink {
-    rookrt: PathBuf,
+    runa_rt: PathBuf,
     store: RunStore,
     target: LocalTarget,
 }
@@ -26,24 +26,25 @@ pub enum LocalTarget {
 }
 
 impl LocalLink {
-    /// The environment variable naming rookrt's state directory, as rookrt reads it.
-    pub const LOCAL_STATE_ENV: &'static str = "ROOKRT_STATE_DIR";
+    /// The environment variable naming runa-rt's state directory, as runa-rt reads it.
+    pub const LOCAL_STATE_ENV: &'static str = "RUNA_RT_STATE_DIR";
     /// How long a request over the socket may take: a step may run a playbook's commands.
     pub const LOCAL_SOCKET_TIMEOUT: Duration = Duration::from_secs(600);
 
-    /// The state directory rookrt keeps runs in: the one given, else `ROOKRT_STATE_DIR`, else
-    /// `$XDG_STATE_HOME/rookrt`, else `~/.local/state/rookrt`, as rookrt finds it.
+    /// The state directory runa-rt keeps runs in: the one given, else `RUNA_RT_STATE_DIR`, else
+    /// `$XDG_STATE_HOME/runa-rt`, else `~/.local/state/runa-rt`, as runa-rt finds it.
     pub fn state_dir(given: Option<&Path>) -> PathBuf {
         given
             .map(Path::to_path_buf)
             .or_else(|| std::env::var_os(LocalLink::LOCAL_STATE_ENV).map(PathBuf::from))
             .or_else(|| {
-                std::env::var_os("XDG_STATE_HOME").map(|dir| PathBuf::from(dir).join("rookrt"))
+                std::env::var_os("XDG_STATE_HOME").map(|dir| PathBuf::from(dir).join("runa-rt"))
             })
             .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state/rookrt"))
+                std::env::var_os("HOME")
+                    .map(|home| PathBuf::from(home).join(".local/state/runa-rt"))
             })
-            .unwrap_or_else(|| PathBuf::from(".rookrt"))
+            .unwrap_or_else(|| PathBuf::from(".runa-rt"))
     }
 
     /// The run an agent names here: the run its session drives, or a run of that id.
@@ -51,7 +52,7 @@ impl LocalLink {
     /// # Returns
     ///
     /// The link, or `None` when no such session or run is kept here.
-    pub fn find(rookrt: &Path, state_dir: &Path, agent: &str) -> Option<LocalLink> {
+    pub fn find(runa_rt: &Path, state_dir: &Path, agent: &str) -> Option<LocalLink> {
         let store = RunStore::new(state_dir);
         let is_session = store.run_of_session(agent).ok().flatten().is_some();
         let target = if is_session {
@@ -62,7 +63,7 @@ impl LocalLink {
             return None;
         };
         Some(LocalLink {
-            rookrt: rookrt.to_path_buf(),
+            runa_rt: runa_rt.to_path_buf(),
             store,
             target,
         })
@@ -115,25 +116,25 @@ impl LocalLink {
         })
     }
 
-    fn by_rookrt(&self, request: &Request) -> Result<Exchange, LinkError> {
+    fn by_runa_rt(&self, request: &Request) -> Result<Exchange, LinkError> {
         let text = serde_json::to_string(&Message::Request(request.clone()))?;
         let (flag, name) = match &self.target {
             LocalTarget::Session(session) => ("--session", session),
             LocalTarget::Run(run_id) => ("--run", run_id),
         };
-        let output = Process::new(&self.rookrt)
+        let output = Process::new(&self.runa_rt)
             .arg("--state-dir")
             .arg(self.store.root())
             .args(["debug-request", flag, name, "--json", &text])
             .output()
             .map_err(|source| LinkError::Spawn {
-                program: self.rookrt.clone(),
+                program: self.runa_rt.clone(),
                 source,
             })?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(LinkError::Rookrt {
-                message: stderr.trim().trim_start_matches("rookrt: ").to_string(),
+            return Err(LinkError::RunaRt {
+                message: stderr.trim().trim_start_matches("runa-rt: ").to_string(),
             });
         }
         Ok(serde_json::from_slice(&output.stdout)?)
@@ -152,7 +153,7 @@ impl Link for LocalLink {
             .and_then(|path| UnixStream::connect(path).ok())
         {
             Some(stream) => self.over_socket(stream, request),
-            None => self.by_rookrt(request),
+            None => self.by_runa_rt(request),
         }
     }
 

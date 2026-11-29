@@ -599,25 +599,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "rook-gdb"
+name = "runa-bin"
 version = "0.1.0"
-dependencies = [
- "clap",
- "native-tls",
- "openssl",
- "rookcc",
- "rookrt-core",
- "rookrt-debug",
- "serde",
- "serde_json",
- "thiserror",
- "ureq",
-]
-
-[[package]]
-name = "rookbin"
-version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookcc.git?rev=0ea0141#0ea0141eb6ec7b0ca26df13541eec4f9e3a4a981"
+source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=8b07dc5#8b07dc5725ed20618b6528fb424a04b828ec81f5"
 dependencies = [
  "serde",
  "serde_json",
@@ -625,11 +609,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "rookcc"
+name = "runa-cc"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookcc.git?rev=0ea0141#0ea0141eb6ec7b0ca26df13541eec4f9e3a4a981"
+source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=8b07dc5#8b07dc5725ed20618b6528fb424a04b828ec81f5"
 dependencies = [
- "rookbin",
+ "runa-bin",
  "serde",
  "serde_json",
  "sha2",
@@ -638,23 +622,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "rookrt-core"
+name = "runa-gdb"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookrt.git?rev=e5bd866#e5bd8664a5b54a7f40d20c4c69e5d07e338f28c7"
 dependencies = [
- "rookbin",
+ "clap",
+ "native-tls",
+ "openssl",
+ "runa-cc",
+ "runa-rt-core",
+ "runa-rt-debug",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "ureq",
+]
+
+[[package]]
+name = "runa-rt-core"
+version = "0.1.0"
+source = "git+https://github.com/rollrook-ai/runa-rt.git?rev=52ff165#52ff165c0c80ebe1d457553287433d83815c22eb"
+dependencies = [
+ "runa-bin",
  "serde",
  "serde_json",
  "thiserror",
 ]
 
 [[package]]
-name = "rookrt-debug"
+name = "runa-rt-debug"
 version = "0.1.0"
-source = "git+https://github.com/rollrook-ai/rookrt.git?rev=e5bd866#e5bd8664a5b54a7f40d20c4c69e5d07e338f28c7"
+source = "git+https://github.com/rollrook-ai/runa-rt.git?rev=52ff165#52ff165c0c80ebe1d457553287433d83815c22eb"
 dependencies = [
- "rookbin",
- "rookrt-core",
+ "runa-bin",
+ "runa-rt-core",
  "serde",
  "serde_json",
  "thiserror",

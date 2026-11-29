@@ -4,8 +4,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Types a run's next step into its agent's tmux pane, as rook-link does for a run debugged
-/// through roost: the pane rookrt last saw the run's session in (its `panes/` records), on the tmux
-/// server rook-gdb runs under.
+/// through roost: the pane runa-rt last saw the run's session in (its `panes/` records), on the tmux
+/// server runa-gdb runs under.
 pub struct PaneTyper {
     tmux: PathBuf,
 }
@@ -34,13 +34,13 @@ pub enum PaneError {
 
 impl PaneTyper {
     /// The environment variable naming the tmux to run, `tmux` on the path by default.
-    pub const PANE_TMUX_ENV: &'static str = "ROOK_GDB_TMUX";
-    /// Where rookrt notes the session its hooks last saw in each tmux pane, under its state directory.
+    pub const PANE_TMUX_ENV: &'static str = "RUNA_GDB_TMUX";
+    /// Where runa-rt notes the session its hooks last saw in each tmux pane, under its state directory.
     pub const PANE_RECORDS_DIR: &'static str = "panes";
     /// How long the pasted text settles before it is submitted.
     pub const PANE_SETTLE: Duration = Duration::from_millis(300);
 
-    /// The typer for the tmux `ROOK_GDB_TMUX` names, or `tmux`.
+    /// The typer for the tmux `RUNA_GDB_TMUX` names, or `tmux`.
     pub fn from_env() -> PaneTyper {
         PaneTyper {
             tmux: std::env::var_os(PaneTyper::PANE_TMUX_ENV)
@@ -48,8 +48,8 @@ impl PaneTyper {
         }
     }
 
-    /// The pane a session's agent runs in: one of this tmux server's panes that rookrt's hooks saw the
-    /// session in, as `rookrt answer` finds the session from the pane.
+    /// The pane a session's agent runs in: one of this tmux server's panes that runa-rt's hooks saw the
+    /// session in, as `runa-rt answer` finds the session from the pane.
     ///
     /// # Returns
     ///
@@ -72,8 +72,8 @@ impl PaneTyper {
         })
     }
 
-    /// The file name rookrt keeps a pane's record under: the socket and pane with every character
-    /// but letters, digits, `-`, `_` and `.` made `_`, as rookrt's `RunStore::key_of`.
+    /// The file name runa-rt keeps a pane's record under: the socket and pane with every character
+    /// but letters, digits, `-`, `_` and `.` made `_`, as runa-rt's `RunStore::key_of`.
     pub fn record_key(name: &str) -> String {
         name.chars()
             .map(|character| {
@@ -92,7 +92,7 @@ impl PaneTyper {
     ///
     /// [`PaneError`] when tmux cannot be run or refuses.
     pub fn type_into(&self, pane: &str, text: &str) -> Result<(), PaneError> {
-        let buffer = format!("rook-gdb-{}", std::process::id());
+        let buffer = format!("runa-gdb-{}", std::process::id());
         self.tmux(&["load-buffer", "-b", &buffer, "-"], Some(text))?;
         self.tmux(
             &["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane],

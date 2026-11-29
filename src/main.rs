@@ -1,6 +1,6 @@
-//! rook-gdb, the Runa debugger: it stops a playbook's run where you ask, shows where it is
-//! and what it knows, changes it, and forks and compares runs, speaking rookrt's debug protocol
-//! to a run on this machine or, through roost, on any rook. `rook-gdb dap` speaks the Debug
+//! runa-gdb, the Runa debugger: it stops a playbook's run where you ask, shows where it is
+//! and what it knows, changes it, and forks and compares runs, speaking runa-rt's debug protocol
+//! to a run on this machine or, through roost, on any rook. `runa-gdb dap` speaks the Debug
 //! Adapter Protocol, for an editor.
 
 mod adapter;
@@ -27,7 +27,7 @@ fn main() -> ExitCode {
         return match DapAdapter::new(&app).serve(&mut stdin, Box::new(std::io::stdout())) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("rook-gdb dap: {error}");
+                eprintln!("runa-gdb dap: {error}");
                 ExitCode::FAILURE
             }
         };
@@ -39,7 +39,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("rook-gdb: {error}");
+            eprintln!("runa-gdb: {error}");
             ExitCode::FAILURE
         }
     }

@@ -1,6 +1,6 @@
 use crate::app::App;
 use crate::link::Link;
-use rookrt_debug::{
+use runa_rt_debug::{
     Capabilities, Codec, CodecError, Command, EventMessage, EventName, EventsBody, Message,
     Request, Response,
 };
@@ -10,8 +10,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// `rook-gdb dap`: the Debug Adapter Protocol on stdin and stdout, for an editor. It answers
-/// `initialize` itself; `attach` names the agent (`{"agent": "ship"}`), as rook-gdb's commands
+/// `runa-gdb dap`: the Debug Adapter Protocol on stdin and stdout, for an editor. It answers
+/// `initialize` itself; `attach` names the agent (`{"agent": "ship"}`), as runa-gdb's commands
 /// do, and from then every request is carried to the run over the same link a command would take,
 /// on this machine or through roost, and every event the run writes comes back, looked for once a
 /// second. Messages to the editor are numbered by the adapter.
@@ -75,7 +75,7 @@ impl<'a> DapAdapter<'a> {
             let command = Command::named(&request.command);
             match command {
                 Some(Command::Initialize) => {
-                    let body = serde_json::to_value(Capabilities::rookrt()).unwrap_or(Json::Null);
+                    let body = serde_json::to_value(Capabilities::runa_rt()).unwrap_or(Json::Null);
                     DapAdapter::respond(editor, &request, Ok(body))?;
                 }
                 Some(Command::Attach) => {

@@ -1,7 +1,7 @@
-use rookrt_debug::{CodecError, Exchange, Request};
+use runa_rt_debug::{CodecError, Exchange, Request};
 use std::path::PathBuf;
 
-/// A way to a run's debugger: rookrt on this machine, over its socket or one request at a time, or
+/// A way to a run's debugger: runa-rt on this machine, over its socket or one request at a time, or
 /// the agent's rook, through roost.
 pub trait Link {
     /// Carry one request to the run and bring back its response and the events it caused.
@@ -20,7 +20,7 @@ pub trait Link {
 /// Why a request did not get to its run, or nothing usable came back.
 #[derive(Debug, thiserror::Error)]
 pub enum LinkError {
-    /// rookrt could not be run.
+    /// runa-rt could not be run.
     #[error("cannot run {program}: {source}")]
     Spawn {
         /// The program.
@@ -29,9 +29,9 @@ pub enum LinkError {
         #[source]
         source: std::io::Error,
     },
-    /// rookrt refused the request.
-    #[error("rookrt: {message}")]
-    Rookrt {
+    /// runa-rt refused the request.
+    #[error("runa-rt: {message}")]
+    RunaRt {
         /// What it said.
         message: String,
     },
@@ -88,7 +88,7 @@ pub enum LinkError {
     /// The rook did not answer in time.
     #[error("the agent's rook did not answer in {seconds} s; is it online?")]
     Timeout {
-        /// How long rook-gdb waited.
+        /// How long runa-gdb waited.
         seconds: u64,
     },
 }

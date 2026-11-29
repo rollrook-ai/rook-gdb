@@ -6,8 +6,8 @@ use crate::local::LocalLink;
 use crate::pane::PaneTyper;
 use crate::render::Renderer;
 use crate::roost::{RelayLink, Roost};
-use rookrt_core::{AgentContext, BreakTarget, Context, ForkChange, RunDiff};
-use rookrt_debug::{
+use runa_rt_core::{AgentContext, BreakTarget, Context, ForkChange, RunDiff};
+use runa_rt_debug::{
     AnswerBody, BreakpointListBody, Command, EvaluateBody, EventMessage, EventName, EventsBody,
     Exchange, ForkBody, InspectBody, Request, ResumeBody, SetVariableBody,
 };
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
-/// rook-gdb's commands, carried out on a run through whichever link reaches it.
+/// runa-gdb's commands, carried out on a run through whichever link reaches it.
 pub struct App {
     options: Options,
 }
@@ -198,7 +198,7 @@ impl App {
     pub fn link(&self, agent: &str) -> Result<Box<dyn Link + Send>, AppError> {
         let state_dir = LocalLink::state_dir(self.options.state_dir.as_deref());
         if !self.options.remote
-            && let Some(link) = LocalLink::find(&self.options.rookrt, &state_dir, agent)
+            && let Some(link) = LocalLink::find(&self.options.runa_rt, &state_dir, agent)
         {
             return Ok(Box::new(link));
         }
@@ -446,12 +446,12 @@ impl App {
         );
         let next = if args.no_stop_on_entry {
             format!(
-                "Its program runs straight on; stop it with rook-gdb break {} ... or rook-gdb pause {}.\n",
+                "Its program runs straight on; stop it with runa-gdb break {} ... or runa-gdb pause {}.\n",
                 args.name, args.name
             )
         } else {
             format!(
-                "Its program is paused at entry, before its first statement, once the session starts.\nSet breakpoints with rook-gdb break {} ..., then rook-gdb continue {} (or step {}).\n",
+                "Its program is paused at entry, before its first statement, once the session starts.\nSet breakpoints with runa-gdb break {} ..., then runa-gdb continue {} (or step {}).\n",
                 args.name, args.name, args.name
             )
         };

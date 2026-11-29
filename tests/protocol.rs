@@ -2,8 +2,8 @@
 
 mod common;
 use common::*;
-use rookrt_core::{AgentContext, Context, RunDiff};
-use rookrt_debug::{
+use runa_rt_core::{AgentContext, Context, RunDiff};
+use runa_rt_debug::{
     AnswerBody, BreakpointListBody, BreakpointsBody, Capabilities, Command, DataBreakpointInfoBody,
     EvaluateBody, EventsBody, Exchange, ForkBody, InspectBody, Message, Request, ResumeBody,
     ScopesBody, SetVariableBody, SourceBody, StackTraceBody, ThreadsBody, VariablesBody,
@@ -16,7 +16,7 @@ const RELEASE: &str = "let owner = \"ops\"\ntask release(target)\n  let version 
 
 fn exchange(machine: &Machine, command: Command, arguments: Json) -> Exchange {
     let request = Message::Request(Request::new(7, command, arguments));
-    let ran = machine.rookrt(
+    let ran = machine.runa_rt(
         &[
             "debug-request",
             "--session",
@@ -56,7 +56,7 @@ fn every_request_reads_and_writes_back_as_its_type() {
     let run = machine.start(RELEASE, "s1");
     let capabilities: Capabilities =
         round_trip(&exchange(&machine, Command::Initialize, json!({})));
-    assert_eq!(capabilities, Capabilities::rookrt());
+    assert_eq!(capabilities, Capabilities::runa_rt());
     let set: BreakpointsBody = round_trip(&exchange(
         &machine,
         Command::SetBreakpoints,
@@ -196,7 +196,7 @@ fn every_request_reads_and_writes_back_as_its_type() {
     let events: EventsBody =
         round_trip(&exchange(&machine, Command::Events, json!({"afterSeq": 0})));
     let first_answer = machine
-        .rookrt(&["events", "--run", &run], "")
+        .runa_rt(&["events", "--run", &run], "")
         .stdout
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -223,7 +223,7 @@ fn every_request_reads_and_writes_back_as_its_type() {
         json!({"other": "three"}),
     ));
     assert_eq!(diff.run_b, "three");
-    let launch = machine.rookrt(
+    let launch = machine.runa_rt(
         &[
             "debug-request",
             "--session",

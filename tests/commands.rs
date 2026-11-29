@@ -49,7 +49,7 @@ fn breakpoints_on_a_line_an_ask_an_event_and_a_variable_are_set_shown_and_cleare
     );
     let refused = machine.gdb(&["break", "s1", "99"]);
     assert!(!refused.is_ok);
-    assert_eq!(refused.stderr, "rook-gdb: no statement is on line 99\n");
+    assert_eq!(refused.stderr, "runa-gdb: no statement is on line 99\n");
     let unknown = machine.gdb(&["break", "s1", "on", "lunch"]);
     assert_has(&unknown.stderr, "no event lunch");
     assert_eq!(
@@ -179,7 +179,7 @@ fn print_backtrace_inspect_set_and_answer_show_and_change_a_stopped_run() {
     let missing = machine.gdb(&["print", "s1", "nothing"]);
     assert_eq!(
         missing.stderr,
-        "rook-gdb: no variable named nothing where the run is\n"
+        "runa-gdb: no variable named nothing where the run is\n"
     );
     assert_eq!(
         machine.gdb_ok(&["backtrace", "s1"]),
@@ -216,9 +216,9 @@ fn going_on_types_the_step_into_the_agents_pane() {
     assert_has(&continued, "step: Build the app.");
     assert_has(&continued, "Typed it into the agent's pane %7.");
     let log = machine.tmux_log();
-    assert_has(&log, "load-buffer -b rook-gdb-");
+    assert_has(&log, "load-buffer -b runa-gdb-");
     assert_has(&log, "[playbook pb, line 7] Build the app.");
-    assert_has(&log, "paste-buffer -p -d -b rook-gdb-");
+    assert_has(&log, "paste-buffer -p -d -b runa-gdb-");
     assert_has(&log, "send-keys -t %7 Enter");
     machine.gdb_ok(&["pause", "s1"]);
     std::fs::remove_file(machine.root.path.join("panes")).unwrap();
@@ -256,7 +256,7 @@ fn context_fork_and_diff_show_what_a_judgement_decided() {
     let run = machine.start(BREAKPOINTS, "s1");
     machine.stop("s1");
     machine.stop("s1");
-    machine.rookrt(&["answer", "--session", "s1", "yes", "--why", "green"], "");
+    machine.runa_rt(&["answer", "--session", "s1", "yes", "--why", "green"], "");
     machine.stop("s1");
     let context = machine.gdb_ok(&["context", "s1"]);
     assert_has(&context, &format!("run {run} after event #"));
@@ -270,7 +270,7 @@ fn context_fork_and_diff_show_what_a_judgement_decided() {
     );
     let events = machine.gdb_ok(&["events", "s1"]);
     let answer_seq = machine
-        .rookrt(&["events", "--run", &run], "")
+        .runa_rt(&["events", "--run", &run], "")
         .stdout
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -377,7 +377,7 @@ fn answer_at_an_ask_breakpoint_goes_on_without_asking_the_agent_and_forks_there(
         "Do the tests pass? -> yes, by debugger: green on CI",
     );
     let answer_seq = machine
-        .rookrt(&["events", "--run", &run], "")
+        .runa_rt(&["events", "--run", &run], "")
         .stdout
         .lines()
         .map(|line| serde_json::from_str::<Json>(line).unwrap())
@@ -416,7 +416,7 @@ fn agent_shows_the_agents_conversation_and_memory_at_a_point() {
         "cwd": machine.project(),
         "transcript_path": transcript,
     });
-    let ran = machine.rookrt(&["hook", "claude", "Stop"], &payload.to_string());
+    let ran = machine.runa_rt(&["hook", "claude", "Stop"], &payload.to_string());
     assert!(ran.is_ok, "the hook failed: {}", ran.stderr);
     let step: Json = serde_json::from_str(&ran.stdout).unwrap();
     let step = step["reason"].as_str().unwrap().to_string();

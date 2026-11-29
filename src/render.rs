@@ -1,8 +1,8 @@
-use rookrt_core::{
+use runa_rt_core::{
     AgentContext, AgentEntry, BreakTarget, Breakpoint, Context, Event, EventBody, FrameView, Input,
     Inspection, Pending, RunDiff, RunStatus, ThreadView, Value,
 };
-use rookrt_debug::{
+use runa_rt_debug::{
     AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, ForkBody, InspectBody,
     LineTexts, OutputBody, StoppedBody, TerminatedBody, Variable,
 };
@@ -599,7 +599,7 @@ impl Renderer {
         }
         let is_tool = matches!(
             entry.role,
-            rookrt_core::EntryRole::ToolCall | rookrt_core::EntryRole::ToolResult
+            runa_rt_core::EntryRole::ToolCall | runa_rt_core::EntryRole::ToolResult
         );
         let max_lines = if is_tool {
             Renderer::RENDER_TOOL_LINES
