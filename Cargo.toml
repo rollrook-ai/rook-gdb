@@ -1,6 +1,6 @@
 [package]
 name = "runa-gdb"
-description = "The Runa debugger: stops, inspects, changes, forks and compares playbook runs, on this machine or through roost"
+description = "The Runa debugger: stops, inspects, changes, forks and compares cookbook runs, on this machine or through roost"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -11,8 +11,8 @@ name = "runa-gdb"
 path = "src/main.rs"
 
 [dependencies]
-runa-rt-core = { git = "https://github.com/rollrook-ai/runa-rt.git", rev = "52ff165" }
-runa-rt-debug = { git = "https://github.com/rollrook-ai/runa-rt.git", rev = "52ff165" }
+runa-rt-core = { git = "https://github.com/rollrook-ai/runa-rt.git", rev = "8526770" }
+runa-rt-debug = { git = "https://github.com/rollrook-ai/runa-rt.git", rev = "8526770" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -25,7 +25,7 @@ native-tls = "0.2"
 openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
-runa-cc = { git = "https://github.com/rollrook-ai/runa-cc.git", rev = "8b07dc5", default-features = false }
+runa-cc = { git = "https://github.com/rollrook-ai/runa-cc.git", rev = "f963a67", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"

@@ -406,7 +406,7 @@ impl App {
             "options": {
                 "cwd": args.cwd,
                 "harness": args.harness.name(),
-                "playbook": args.playbook,
+                "cookbook": args.cookbook,
                 "debug": true,
                 "name": args.name,
             },

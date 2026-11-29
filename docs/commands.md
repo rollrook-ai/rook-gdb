@@ -13,11 +13,11 @@ Every command but `start` and `dap` names the agent it acts on. runa-gdb looks f
 
 ## Starting
 
-`runa-gdb start <playbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [--arg NAME=VALUE ...] [--args JSON] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the playbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
+`runa-gdb start <cookbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [--arg NAME=VALUE ...] [--args JSON] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the cookbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
 
 The program stops at entry: once the session starts, its run is stopped before its first statement, before any `on start` handler or the start task, so breakpoints can be set before anything runs. The agent works on its first prompt as it would, and is handed nothing until you go on: `continue` runs to the first breakpoint, `step` stops at the first statement. `--no-stop-on-entry` runs the program straight on instead.
 
-When the playbook's program starts a task that takes parameters, give each a value with `--arg NAME=VALUE` (repeatable; the value is text), or all of them with `--args '{"version": "2.4", "files": ["a"], "signed": true}'`, whose values are strings (text), arrays of strings (lists) or booleans (yes or no); an `--arg` wins over `--args` for its name. The spawn carries them as `args`, and the rook hands them to the run, which does not start without a value for each parameter (`task release takes version; give it a value`) or with one for a parameter the task does not take.
+When the cookbook's program starts a task that takes parameters, give each a value with `--arg NAME=VALUE` (repeatable; the value is text), or all of them with `--args '{"version": "2.4", "files": ["a"], "signed": true}'`, whose values are strings (text), arrays of strings (lists) or booleans (yes or no); an `--arg` wins over `--args` for its name. The spawn carries them as `args`, and the rook hands them to the run, which does not start without a value for each parameter (`task release takes version; give it a value`) or with one for a parameter the task does not take.
 
 ```
 $ runa-gdb start release --name ship --rook studio --cwd /src/app "Ship version 2.4."
@@ -25,7 +25,7 @@ Started claude on studio under the debugger, in /src/app, as ship (d-Qm9x3kTq).
 Its program is paused at entry, before its first statement, once the session starts.
 Set breakpoints with runa-gdb break ship ..., then runa-gdb continue ship (or step ship).
 $ runa-gdb inspect ship
-run ship-1795688652123 of playbook release, debug mode: stopped at entry, before anything has run
+run ship-1795688652123 of cookbook release, debug mode: stopped at entry, before anything has run
 ```
 
 ## Breakpoints
@@ -79,7 +79,7 @@ $ runa-gdb backtrace ship
 $ runa-gdb print ship check.out
 check.out = "built 2.4\n"
 $ runa-gdb inspect ship
-run ship-1795688652123 of playbook release, debug mode: stopped at line 3 (breakpoint 1)
+run ship-1795688652123 of cookbook release, debug mode: stopped at line 3 (breakpoint 1)
 agent:
   #0  release  line 3    run build(version)
         version = "2.4"
@@ -146,7 +146,7 @@ transcript /home/u/.claude/projects/-src-app/5b1c….jsonl
     Ship version 2.4.
 [38] system  (the program's)
     Stop hook feedback:
-    [playbook release, line 3] Run build(version).
+    [cookbook release, line 3] Run build(version).
 [39] toolCall Bash
     make build VERSION=2.4
 [40] toolResult Bash

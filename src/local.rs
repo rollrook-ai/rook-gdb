@@ -28,7 +28,7 @@ pub enum LocalTarget {
 impl LocalLink {
     /// The environment variable naming runa-rt's state directory, as runa-rt reads it.
     pub const LOCAL_STATE_ENV: &'static str = "RUNA_RT_STATE_DIR";
-    /// How long a request over the socket may take: a step may run a playbook's commands.
+    /// How long a request over the socket may take: a step may run a cookbook's commands.
     pub const LOCAL_SOCKET_TIMEOUT: Duration = Duration::from_secs(600);
 
     /// The state directory runa-rt keeps runs in: the one given, else `RUNA_RT_STATE_DIR`, else

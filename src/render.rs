@@ -194,9 +194,9 @@ impl Renderer {
     fn run_header(run: &Inspection) -> String {
         let mode = Renderer::name_of(&run.mode);
         let mut text = format!(
-            "run {} of playbook {}, {mode} mode: {}",
+            "run {} of cookbook {}, {mode} mode: {}",
             run.run_id,
-            run.playbook,
+            run.cookbook,
             Renderer::status(&run.status)
         );
         if let Some(paused) = &run.paused {

@@ -1,7 +1,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-/// The Runa debugger: stop a playbook's run, see where it is and what it knows, change it,
+/// The Runa debugger: stop a cookbook's run, see where it is and what it knows, change it,
 /// and fork and compare runs, on this machine or on any rook roost reaches.
 #[derive(Debug, Parser)]
 #[command(name = "runa-gdb", version)]
@@ -201,8 +201,8 @@ pub enum InfoWhat {
 /// What a session started under the debugger is.
 #[derive(Debug, Args)]
 pub struct StartArgs {
-    /// The playbook whose program to debug.
-    pub playbook: String,
+    /// The cookbook whose program to debug.
+    pub cookbook: String,
     /// The agent's name, which every other command names.
     #[arg(long)]
     pub name: String,
@@ -218,7 +218,7 @@ pub struct StartArgs {
     /// Run the program straight on, instead of stopping it before its first statement.
     #[arg(long)]
     pub no_stop_on_entry: bool,
-    /// A value, as text, for a parameter of the task the playbook's program starts, as
+    /// A value, as text, for a parameter of the task the cookbook's program starts, as
     /// `NAME=VALUE`; repeatable, one for each parameter.
     #[arg(long = "arg", value_name = "NAME=VALUE")]
     pub list_args: Vec<String>,

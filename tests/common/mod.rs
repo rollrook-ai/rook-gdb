@@ -165,7 +165,7 @@ impl Machine {
             path.to_str().unwrap(),
             "--session",
             session,
-            "--playbook",
+            "--cookbook",
             "pb",
             "--project",
             project.to_str().unwrap(),

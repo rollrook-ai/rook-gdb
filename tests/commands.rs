@@ -83,7 +83,7 @@ fn ask_event_and_watch_breakpoints_stop_the_run() {
     assert_has(&inspected, "      version = \"2.4\"");
     let continued = machine.gdb_ok(&["continue", "s1", "--no-type"]);
     assert_has(&continued, "step: Cut tmp-release and build it.");
-    assert_has(&continued, "Hand the agent this:\n[playbook pb, line 3]");
+    assert_has(&continued, "Hand the agent this:\n[cookbook pb, line 3]");
     assert_eq!(machine.stop("s1"), None);
     let at_ask = machine.gdb_json(&["inspect", "s1"]);
     assert_eq!(at_ask["body"]["run"]["paused"]["line"], 4);
@@ -217,7 +217,7 @@ fn going_on_types_the_step_into_the_agents_pane() {
     assert_has(&continued, "Typed it into the agent's pane %7.");
     let log = machine.tmux_log();
     assert_has(&log, "load-buffer -b runa-gdb-");
-    assert_has(&log, "[playbook pb, line 7] Build the app.");
+    assert_has(&log, "[cookbook pb, line 7] Build the app.");
     assert_has(&log, "paste-buffer -p -d -b runa-gdb-");
     assert_has(&log, "send-keys -t %7 Enter");
     machine.gdb_ok(&["pause", "s1"]);
@@ -317,7 +317,7 @@ fn context_fork_and_diff_show_what_a_judgement_decided() {
     assert_has(&varied, "Forked run nine from ");
     assert_has(
         &varied,
-        "It hands the agent: [playbook pb, line 3] Cut tmp-release",
+        "It hands the agent: [cookbook pb, line 3] Cut tmp-release",
     );
     assert_eq!(
         machine.gdb_ok(&["print", "nine", "version"]),
@@ -465,7 +465,6 @@ fn agent_shows_the_agents_conversation_and_memory_at_a_point() {
     assert_eq!(at_end["body"]["entries"][2]["fromProgram"], true);
     assert_eq!(at_end["body"]["entries"][0]["isCompactedAway"], true);
     std::fs::remove_file(&transcript).unwrap();
-    let gone = machine.gdb_ok(&["agent", "s1"]);
-    assert_has(&gone, "The transcript ");
-    assert_has(&gone, "cannot be read");
+    let gone = machine.gdb_json(&["agent", "s1"]);
+    assert_eq!(gone["body"]["entries"].as_array().unwrap().len(), 0);
 }

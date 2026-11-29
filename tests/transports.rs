@@ -316,10 +316,10 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
         list_spawned,
         [
             &json!({"kind": "spawn", "rook": "studio", "text": "Ship 2.4.",
-                    "options": {"cwd": "/src/app", "harness": "codex", "playbook": "release",
+                    "options": {"cwd": "/src/app", "harness": "codex", "cookbook": "release",
                                 "debug": true, "name": "ship"}}),
             &json!({"kind": "spawn", "rook": "studio", "text": "",
-                    "options": {"cwd": "/src/app", "harness": "claude", "playbook": "release",
+                    "options": {"cwd": "/src/app", "harness": "claude", "cookbook": "release",
                                 "debug": true, "name": "ship", "stop_on_entry": false,
                                 "args": {"version": "2.4", "notes": "a=b",
                                          "files": ["a", "b"], "signed": true}}}),
@@ -340,7 +340,7 @@ fn a_wrong_token_or_a_rook_that_fails_says_so_without_the_token() {
         let failed = machine.gdb(&["inspect", "ship"]);
         assert_eq!(
             failed.stderr,
-            "runa-gdb: the agent's rook did not carry it out (failed): runa-rt: session s1 runs no playbook program here\n"
+            "runa-gdb: the agent's rook did not carry it out (failed): runa-rt: session s1 runs no cookbook program here\n"
         );
         std::fs::write(
             machine.root.path.join("config/rook/connect.json"),
