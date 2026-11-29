@@ -1,6 +1,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use runa_cc::compiler::Compiler;
+use runa_cc::cookbook::{Cookbook, DependencyPaths};
 use runa_cc::source::SourceFile;
 use serde_json::{Value as Json, json};
 use std::io::Write;
@@ -155,6 +156,47 @@ impl Machine {
         let runa_bin = build
             .runa_bin
             .unwrap_or_else(|| panic!("does not compile: {:#?}", build.analysis.list_diagnostics));
+        self.start_program(&runa_bin, session, list_extra)
+    }
+
+    /// Compile a cookbook of files held in memory and start a run of it under the debugger,
+    /// running straight on.
+    pub fn start_cookbook(&self, list_files: &[(&str, &str)], session: &str) -> String {
+        let map_files: std::collections::BTreeMap<&str, &str> =
+            list_files.iter().copied().collect();
+        let json = json!({ "files": map_files }).to_string();
+        let build = Compiler::build_cookbook(&Cookbook::from_json(&json).unwrap());
+        let runa_bin = build
+            .runa_bin
+            .unwrap_or_else(|| panic!("does not compile: {:#?}", build.unit.list_diagnostics));
+        self.start_program(&runa_bin, session, &["--no-stop-on-entry"])
+    }
+
+    /// Compile a cookbook directory and start a run of it under the debugger, running straight
+    /// on; the program, and the run.
+    pub fn start_cookbook_dir(&self, root: &Path, session: &str) -> (runa_bin::RunaBin, String) {
+        let paths = DependencyPaths {
+            map_given: Default::default(),
+            home: None,
+        };
+        let build = Compiler::build_cookbook(&Cookbook::from_directory(root, &paths).unwrap());
+        let runa_bin = build.runa_bin.unwrap_or_else(|| {
+            panic!(
+                "{} does not compile: {:#?}",
+                root.display(),
+                build.unit.list_diagnostics
+            )
+        });
+        let run = self.start_program(&runa_bin, session, &["--no-stop-on-entry"]);
+        (runa_bin, run)
+    }
+
+    fn start_program(
+        &self,
+        runa_bin: &runa_bin::RunaBin,
+        session: &str,
+        list_extra: &[&str],
+    ) -> String {
         let path = self.project().join(format!("{session}.runabin"));
         std::fs::write(&path, runa_bin.to_json().unwrap()).unwrap();
         let project = self.project();

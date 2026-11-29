@@ -4,12 +4,12 @@ use crate::cli::{
 use crate::link::{Link, LinkError};
 use crate::local::LocalLink;
 use crate::pane::PaneTyper;
-use crate::render::Renderer;
+use crate::render::{Renderer, SourceView};
 use crate::roost::{RelayLink, Roost};
 use runa_rt_core::{AgentContext, BreakTarget, Context, ForkChange, RunDiff};
 use runa_rt_debug::{
     AnswerBody, BreakpointListBody, Command, EvaluateBody, EventMessage, EventName, EventsBody,
-    Exchange, ForkBody, InspectBody, Request, ResumeBody, SetVariableBody,
+    Exchange, ForkBody, InspectBody, Request, ResumeBody, SetVariableBody, SourceBody,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
@@ -78,12 +78,20 @@ impl App {
                 json!({ "id": id }),
                 |_| Ok(format!("Deleted breakpoint {id}.\n")),
             ),
-            CliCommand::Clear { agent, line } => self.show(
-                &agent,
-                Command::RemoveBreakpoint,
-                json!({ "line": line }),
-                |_| Ok(format!("Cleared the breakpoints on line {line}.\n")),
-            ),
+            CliCommand::Clear { agent, place } => {
+                let (file, line) = App::line_place(&place)?;
+                let shown = match &file {
+                    Some(file) => format!("{file} line {line}"),
+                    None => format!("line {line}"),
+                };
+                self.show(
+                    &agent,
+                    Command::RemoveBreakpoint,
+                    json!({ "line": line, "file": file }),
+                    |_| Ok(format!("Cleared the breakpoints on {shown}.\n")),
+                )
+            }
+            CliCommand::List { agent, place } => self.list(&agent, place.as_deref()),
             CliCommand::Step(args) => self.resume(&args, Command::StepIn),
             CliCommand::Next(args) => self.resume(&args, Command::Next),
             CliCommand::Finish(args) => self.resume(&args, Command::StepOut),
@@ -119,11 +127,12 @@ impl App {
                     if thread.list_frames.is_empty() {
                         return Ok("Nothing is running.\n".to_string());
                     }
-                    Ok(Renderer::frames(
-                        &thread.list_frames,
+                    let source = SourceView::new(
+                        inspected.run.entry.as_deref(),
                         &inspected.map_lines,
-                        "",
-                    ))
+                        &inspected.map_files,
+                    );
+                    Ok(Renderer::frames(&thread.list_frames, &source, ""))
                 })
             }
             CliCommand::Inspect { agent } => {
@@ -529,14 +538,76 @@ impl App {
                     "no event {event}: start, edit, command, prompt or idle"
                 ))
             }),
-            [line] => line
-                .parse::<usize>()
-                .map(|line| BreakTarget::Line { line })
-                .map_err(|_| AppError::Usage(format!("not a line, ask or on EVENT: {line}"))),
+            [place] => App::line_place(place)
+                .map(|(file, line)| BreakTarget::Line { line, file })
+                .map_err(|_| {
+                    AppError::Usage(format!("not a line, FILE:LINE, ask or on EVENT: {place}"))
+                }),
             _ => Err(AppError::Usage(
-                "break takes LINE, ask, or on EVENT [PATTERN]".to_string(),
+                "break takes LINE, FILE:LINE, ask, or on EVENT [PATTERN]".to_string(),
             )),
         }
+    }
+
+    /// A line as a breakpoint names it: `LINE` in the entry, or `FILE:LINE` in a file of the
+    /// program, by its path, the end of its path or its module.
+    fn line_place(place: &str) -> Result<(Option<String>, usize), AppError> {
+        let bad = || AppError::Usage(format!("not a line or FILE:LINE: {place}"));
+        match place.rsplit_once(':') {
+            Some((file, line)) if !file.is_empty() => line
+                .parse::<usize>()
+                .map(|line| (Some(file.to_string()), line))
+                .map_err(|_| bad()),
+            _ => place
+                .parse::<usize>()
+                .map(|line| (None, line))
+                .map_err(|_| bad()),
+        }
+    }
+
+    /// The source around a place: `LINE` of the entry, `FILE:LINE`, `FILE` from its top, or where
+    /// the run is stopped (else the entry's top) when none is named.
+    fn list(&self, agent: &str, place: Option<&str>) -> Result<String, AppError> {
+        let mut link = self.link(agent)?;
+        let inspected: InspectBody = App::body(
+            &App::exchange(link.as_mut(), Command::Inspect, Json::Null)?
+                .response
+                .body,
+        )?;
+        let entry = inspected.run.entry.clone();
+        let (file, line) = match place {
+            Some(place) => match App::line_place(place) {
+                Ok(named) => named,
+                Err(_) => (Some(place.to_string()), 1),
+            },
+            None => match &inspected.run.paused {
+                Some(paused) if paused.line > 0 => (paused.file.clone(), paused.line),
+                _ => (None, 1),
+            },
+        };
+        let source = json!({ "name": file.clone().or_else(|| entry.clone()) });
+        let body: SourceBody = App::body(
+            &App::exchange(link.as_mut(), Command::Source, json!({ "source": source }))?
+                .response
+                .body,
+        )?;
+        if self.options.json {
+            return Ok(App::pretty(&json!({ "body": body, "events": [] })));
+        }
+        let at = inspected
+            .run
+            .paused
+            .as_ref()
+            .map(|paused| (paused.file.clone().or_else(|| entry.clone()), paused.line));
+        let shown = file.or_else(|| entry.clone());
+        Ok(Renderer::listing(
+            &body.content,
+            shown.as_deref(),
+            line,
+            at.as_ref()
+                .filter(|(at_file, _)| *at_file == shown)
+                .map(|(_, at_line)| *at_line),
+        ))
     }
 
     fn answer_value(text: &str) -> Json {

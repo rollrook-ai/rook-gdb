@@ -52,7 +52,7 @@ pub struct Options {
 pub enum Command {
     /// Start a session on a rook under the debugger, as an agent of a name.
     Start(StartArgs),
-    /// Set a breakpoint: `LINE`, `ask`, or `on EVENT [PATTERN]`.
+    /// Set a breakpoint: `LINE` (of the entry), `FILE:LINE`, `ask`, or `on EVENT [PATTERN]`.
     Break {
         /// The agent.
         agent: String,
@@ -81,12 +81,20 @@ pub enum Command {
         /// The breakpoint's number.
         id: usize,
     },
-    /// Remove the breakpoints on a line.
+    /// Remove the breakpoints on a line: `LINE` (of the entry) or `FILE:LINE`.
     Clear {
         /// The agent.
         agent: String,
         /// The line.
-        line: usize,
+        place: String,
+    },
+    /// Show the source around a line: `LINE` (of the entry), `FILE:LINE` or `FILE`; where the run
+    /// is stopped when left out.
+    List {
+        /// The agent.
+        agent: String,
+        /// The place.
+        place: Option<String>,
     },
     /// Go on to the next statement, into the tasks it runs.
     Step(ResumeArgs),

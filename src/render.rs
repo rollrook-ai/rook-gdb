@@ -3,8 +3,8 @@ use runa_rt_core::{
     Inspection, Pending, RunDiff, RunStatus, ThreadView, Value,
 };
 use runa_rt_debug::{
-    AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, ForkBody, InspectBody,
-    LineTexts, OutputBody, StoppedBody, TerminatedBody, Variable,
+    AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, FileLineTexts, ForkBody,
+    InspectBody, LineTexts, OutputBody, StoppedBody, TerminatedBody, Variable,
 };
 use serde::Serialize;
 use serde_json::Value as Json;
@@ -13,6 +13,78 @@ use std::fmt::Write;
 /// Turns what the run gave into text for a person: compact, one thing a line, each frame with its
 /// line of source.
 pub struct Renderer;
+
+/// The program's source as a run's reply gives it: which file is the entry, and the text of the
+/// lines the reply names, the entry's and each file's. A place in the entry is shown by its line
+/// alone, as in a program of one file; a place in another file by the file and the line.
+pub struct SourceView<'a> {
+    entry: Option<&'a str>,
+    map_lines: &'a LineTexts,
+    map_files: &'a FileLineTexts,
+}
+
+impl<'a> SourceView<'a> {
+    /// No lines of either kind, for a reply that names none.
+    const SOURCE_NO_LINES: &'static LineTexts = &LineTexts::new();
+    /// No files' lines, for a reply that names none.
+    const SOURCE_NO_FILES: &'static FileLineTexts = &FileLineTexts::new();
+
+    /// A reply's source: its entry, the entry's lines and each file's.
+    pub fn new(
+        entry: Option<&'a str>,
+        map_lines: &'a LineTexts,
+        map_files: &'a FileLineTexts,
+    ) -> SourceView<'a> {
+        SourceView {
+            entry,
+            map_lines,
+            map_files,
+        }
+    }
+
+    /// A reply that names an entry and no lines.
+    pub fn of_entry(entry: Option<&'a str>) -> SourceView<'a> {
+        SourceView::new(
+            entry,
+            SourceView::SOURCE_NO_LINES,
+            SourceView::SOURCE_NO_FILES,
+        )
+    }
+
+    /// The file of a place when it is not the entry.
+    pub fn other_file<'b>(&self, file: Option<&'b str>) -> Option<&'b str> {
+        file.filter(|file| Some(*file) != self.entry)
+    }
+
+    /// Where a line is: `line 12` in the entry, `optimize/diagnose.runa line 12` in another file.
+    pub fn place(&self, file: Option<&str>, line: usize) -> String {
+        match self.other_file(file) {
+            Some(file) => format!("{file} line {line}"),
+            None => format!("line {line}"),
+        }
+    }
+
+    /// The same as a column, the line padded as a program of one file shows it.
+    pub fn place_column(&self, file: Option<&str>, line: Option<usize>) -> String {
+        match (self.other_file(file), line) {
+            (Some(file), Some(line)) => format!("{file} line {line:<4}"),
+            (None, Some(line)) => format!("line {line:<4}"),
+            (_, None) => " ".repeat(9),
+        }
+    }
+
+    /// A line's text, from its file's lines, or the entry's for the entry.
+    pub fn text(&self, file: Option<&str>, line: usize) -> Option<&'a str> {
+        let from_file = file
+            .and_then(|file| self.map_files.get(file))
+            .and_then(|map_lines| map_lines.get(&line));
+        match self.other_file(file) {
+            Some(_) => from_file,
+            None => from_file.or_else(|| self.map_lines.get(&line)),
+        }
+        .map(String::as_str)
+    }
+}
 
 impl Renderer {
     /// How many of the run's latest events `inspect` shows.
@@ -62,6 +134,10 @@ impl Renderer {
         if let Some(function) = &stopped.function {
             let _ = write!(text, " in {function}");
         }
+        let source = SourceView::of_entry(stopped.entry.as_deref());
+        if let Some(file) = source.other_file(stopped.file.as_deref()) {
+            let _ = write!(text, ", {file}");
+        }
         match (stopped.line, &stopped.line_text) {
             (Some(line), Some(line_text)) => {
                 let _ = write!(text, ":\n{}", Renderer::source_line(line, line_text));
@@ -79,15 +155,16 @@ impl Renderer {
         if body.list_breakpoints.is_empty() {
             return "No breakpoints.\n".to_string();
         }
+        let source = SourceView::new(body.entry.as_deref(), &body.map_lines, &body.map_files);
         let mut text = format!("{:<5}{:<28}{}\n", "Num", "What", "Hits");
         for breakpoint in &body.list_breakpoints {
             let mut row = format!(
                 "{:<5}{:<28}{}",
                 breakpoint.id,
-                Renderer::target(&breakpoint.target),
+                Renderer::target(&breakpoint.target, &source),
                 breakpoint.hits
             );
-            if let Some(line_text) = Renderer::line_of_target(&breakpoint.target, &body.map_lines) {
+            if let Some(line_text) = Renderer::line_of_target(&breakpoint.target, &source) {
                 let _ = write!(row, "    {}", line_text.trim());
             }
             let _ = writeln!(text, "{row}");
@@ -100,33 +177,41 @@ impl Renderer {
         let Some(added) = &body.added else {
             return String::new();
         };
-        Renderer::breakpoint_set(added, &body.map_lines)
+        let source = SourceView::new(body.entry.as_deref(), &body.map_lines, &body.map_files);
+        Renderer::breakpoint_set(added, &source)
     }
 
-    fn breakpoint_set(breakpoint: &Breakpoint, map_lines: &LineTexts) -> String {
+    fn breakpoint_set(breakpoint: &Breakpoint, source: &SourceView) -> String {
         match &breakpoint.target {
-            BreakTarget::Line { line } => match map_lines.get(line) {
-                Some(line_text) => format!(
-                    "Breakpoint {} at line {line}:\n{}",
-                    breakpoint.id,
-                    Renderer::source_line(*line, line_text)
-                ),
-                None => format!("Breakpoint {} at line {line}.\n", breakpoint.id),
-            },
+            BreakTarget::Line { line, file } => {
+                let place = source.place(file.as_deref(), *line);
+                match source.text(file.as_deref(), *line) {
+                    Some(line_text) => format!(
+                        "Breakpoint {} at {place}:\n{}",
+                        breakpoint.id,
+                        Renderer::source_line(*line, line_text)
+                    ),
+                    None => format!("Breakpoint {} at {place}.\n", breakpoint.id),
+                }
+            }
             BreakTarget::Ask => format!("Breakpoint {} at every ask.\n", breakpoint.id),
             BreakTarget::Event { .. } => format!(
                 "Breakpoint {} {}.\n",
                 breakpoint.id,
-                Renderer::target(&breakpoint.target)
+                Renderer::target(&breakpoint.target, source)
             ),
             BreakTarget::Watch { name } => format!("Watchpoint {} on {name}.\n", breakpoint.id),
         }
     }
 
-    /// What a breakpoint stops on, in a few words.
-    pub fn target(target: &BreakTarget) -> String {
+    /// What a breakpoint stops on, in a few words: a line of another file than the entry as
+    /// `FILE:LINE`, as `break` takes it.
+    pub fn target(target: &BreakTarget, source: &SourceView) -> String {
         match target {
-            BreakTarget::Line { line } => format!("line {line}"),
+            BreakTarget::Line { line, file } => match source.other_file(file.as_deref()) {
+                Some(file) => format!("{file}:{line}"),
+                None => format!("line {line}"),
+            },
             BreakTarget::Ask => "every ask".to_string(),
             BreakTarget::Event { event, pattern } => {
                 let event = Renderer::name_of(event);
@@ -139,9 +224,9 @@ impl Renderer {
         }
     }
 
-    fn line_of_target<'a>(target: &BreakTarget, map_lines: &'a LineTexts) -> Option<&'a String> {
+    fn line_of_target<'a>(target: &BreakTarget, source: &SourceView<'a>) -> Option<&'a str> {
         match target {
-            BreakTarget::Line { line } => map_lines.get(line),
+            BreakTarget::Line { line, file } => source.text(file.as_deref(), *line),
             BreakTarget::Ask | BreakTarget::Event { .. } | BreakTarget::Watch { .. } => None,
         }
     }
@@ -149,9 +234,10 @@ impl Renderer {
     /// The whole run, as `inspect` shows it.
     pub fn inspection(body: &InspectBody) -> String {
         let run = &body.run;
-        let mut text = Renderer::run_header(run);
+        let source = SourceView::new(run.entry.as_deref(), &body.map_lines, &body.map_files);
+        let mut text = Renderer::run_header(run, &source);
         for thread in &run.list_threads {
-            text.push_str(&Renderer::thread(thread, &body.map_lines));
+            text.push_str(&Renderer::thread(thread, &source));
         }
         if run.list_breakpoints.is_empty() {
             text.push_str("breakpoints: none\n");
@@ -168,7 +254,7 @@ impl Renderer {
                     format!(
                         "{} {}{hits}",
                         breakpoint.id,
-                        Renderer::target(&breakpoint.target)
+                        Renderer::target(&breakpoint.target, &source)
                     )
                 })
                 .collect();
@@ -186,12 +272,12 @@ impl Renderer {
             text.push_str("latest:\n");
         }
         for event in &run.list_trace[skipped..] {
-            let _ = writeln!(text, "  {}", Renderer::event_line(event));
+            let _ = writeln!(text, "  {}", Renderer::event_line(event, &source));
         }
         text
     }
 
-    fn run_header(run: &Inspection) -> String {
+    fn run_header(run: &Inspection, source: &SourceView) -> String {
         let mode = Renderer::name_of(&run.mode);
         let mut text = format!(
             "run {} of cookbook {}, {mode} mode: {}",
@@ -212,7 +298,8 @@ impl Renderer {
             if what == "entry" {
                 text.push_str(" at entry, before anything has run");
             } else {
-                let _ = write!(text, " at line {} ({what}{id})", paused.line);
+                let place = source.place(paused.file.as_deref(), paused.line);
+                let _ = write!(text, " at {place} ({what}{id})");
             }
         }
         text.push('\n');
@@ -220,7 +307,7 @@ impl Renderer {
     }
 
     /// The frames of a thread, innermost first, each with its variables, then what it waits on.
-    pub fn thread(thread: &ThreadView, map_lines: &LineTexts) -> String {
+    pub fn thread(thread: &ThreadView, source: &SourceView) -> String {
         let mut text = match &thread.job {
             Some(job) => format!("job {job}:\n"),
             None => "agent:\n".to_string(),
@@ -228,15 +315,15 @@ impl Renderer {
         if thread.list_frames.is_empty() {
             text.push_str("  nothing running\n");
         }
-        text.push_str(&Renderer::frames(&thread.list_frames, map_lines, "  "));
+        text.push_str(&Renderer::frames(&thread.list_frames, source, "  "));
         if let Some(pending) = &thread.pending {
-            let _ = writeln!(text, "  waiting on {}", Renderer::pending(pending));
+            let _ = writeln!(text, "  waiting on {}", Renderer::pending(pending, source));
         }
         text
     }
 
     /// Frames, innermost first, each with its line of source and its variables.
-    pub fn frames(list_frames: &[FrameView], map_lines: &LineTexts, indent: &str) -> String {
+    pub fn frames(list_frames: &[FrameView], source: &SourceView, indent: &str) -> String {
         let mut text = String::new();
         let width = list_frames
             .iter()
@@ -244,13 +331,14 @@ impl Renderer {
             .max()
             .unwrap_or(0);
         for (depth, frame) in list_frames.iter().rev().enumerate() {
-            let line_text = map_lines
-                .get(&frame.line)
-                .map(|line_text| line_text.trim())
+            let line_text = source
+                .text(frame.file.as_deref(), frame.line)
+                .map(str::trim)
                 .unwrap_or_default();
             let row = format!(
-                "{indent}#{depth:<3}{:<width$}  line {:<4} {line_text}",
-                frame.name, frame.line
+                "{indent}#{depth:<3}{:<width$}  {} {line_text}",
+                frame.name,
+                source.place_column(frame.file.as_deref(), Some(frame.line))
             );
             let _ = writeln!(text, "{}", row.trim_end());
             for (name, value) in &frame.map_variables {
@@ -264,18 +352,28 @@ impl Renderer {
     }
 
     /// What a thread waits on.
-    pub fn pending(pending: &Pending) -> String {
+    pub fn pending(pending: &Pending, source: &SourceView) -> String {
         match pending {
-            Pending::Step { text, line, .. } => {
-                format!("a step, line {line}: {}", Renderer::clipped(text))
+            Pending::Step {
+                text, line, file, ..
+            } => {
+                format!(
+                    "a step, {}: {}",
+                    source.place(file.as_deref(), *line),
+                    Renderer::clipped(text)
+                )
             }
             Pending::Ask {
                 question,
                 line,
+                file,
                 answer,
                 ..
             } => {
-                let mut text = format!("an answer, line {line}: {question}");
+                let mut text = format!(
+                    "an answer, {}: {question}",
+                    source.place(file.as_deref(), *line)
+                );
                 if let Some(answer) = answer {
                     let _ = write!(
                         text,
@@ -286,18 +384,23 @@ impl Renderer {
                 }
                 text
             }
-            Pending::Wait { list_jobs, line } => {
-                format!("jobs {}, line {line}", list_jobs.join(", "))
+            Pending::Wait {
+                list_jobs,
+                line,
+                file,
+            } => {
+                format!(
+                    "jobs {}, {}",
+                    list_jobs.join(", "),
+                    source.place(file.as_deref(), *line)
+                )
             }
         }
     }
 
     /// One event of the log, in a few words.
-    pub fn event_line(event: &Event) -> String {
-        let line = event
-            .line()
-            .map(|line| format!("line {line:<4}"))
-            .unwrap_or_else(|| " ".repeat(9));
+    pub fn event_line(event: &Event, source: &SourceView) -> String {
+        let line = source.place_column(event.file(), event.line());
         let summary = match &event.body {
             EventBody::Input { input } => Renderer::input(input),
             EventBody::Told { what, text, .. } => {
@@ -398,18 +501,19 @@ impl Renderer {
 
     /// The context at a point, as `context` shows it.
     pub fn context(context: &Context) -> String {
+        let source = SourceView::of_entry(context.entry.as_deref());
         let mut text = format!(
             "run {} after event #{}{}: {}\n",
             context.run_id,
             context.seq,
             context
                 .line
-                .map(|line| format!(", line {line}"))
+                .map(|line| format!(", {}", source.place(context.file.as_deref(), line)))
                 .unwrap_or_default(),
             Renderer::status(&context.status)
         );
         for thread in &context.list_threads {
-            text.push_str(&Renderer::thread(thread, &LineTexts::new()));
+            text.push_str(&Renderer::thread(thread, &source));
         }
         for (name, value) in &context.map_globals {
             let _ = writeln!(text, "global {name} = {}", Renderer::value(value));
@@ -422,7 +526,7 @@ impl Renderer {
                 text,
                 "  #{:<5}{} {}: {}",
                 told.seq,
-                Renderer::line_column(told.line),
+                source.place_column(told.file.as_deref(), told.line),
                 Renderer::name_of(&told.what),
                 Renderer::clipped(&told.text)
             );
@@ -435,7 +539,7 @@ impl Renderer {
                 text,
                 "  #{:<5}{} {} -> {}, by {}: {}",
                 answer.seq,
-                Renderer::line_column(answer.line),
+                source.place_column(answer.file.as_deref(), answer.line),
                 answer.question,
                 EventMapper::answer_shown(&answer.answer.value),
                 Renderer::name_of(&answer.answer.by),
@@ -450,7 +554,7 @@ impl Renderer {
                 text,
                 "  #{:<5}{} $ {} -> exit {} in {} ms",
                 command.seq,
-                Renderer::line_column(command.line),
+                source.place_column(command.file.as_deref(), command.line),
                 Renderer::clipped(&command.command),
                 command.result.code,
                 command.result.duration_ms
@@ -465,7 +569,9 @@ impl Renderer {
                     text,
                     "{label} #{} {}: {}",
                     note.seq,
-                    Renderer::line_column(note.line).trim_end(),
+                    source
+                        .place_column(note.file.as_deref(), note.line)
+                        .trim_end(),
                     Renderer::clipped(&note.text)
                 );
             }
@@ -663,10 +769,12 @@ impl Renderer {
             return text;
         };
         text.push_str(", then part:\n");
+        let source = SourceView::of_entry(diff.entry.as_deref());
         for (name, event) in [(name_a, &divergence.a), (name_b, &divergence.b)] {
-            let shown = event
-                .as_ref()
-                .map_or_else(|| "its log ends".to_string(), Renderer::event_line);
+            let shown = event.as_ref().map_or_else(
+                || "its log ends".to_string(),
+                |event| Renderer::event_line(event, &source),
+            );
             let _ = writeln!(text, "  {name}: {shown}");
         }
         for (name, list_told) in [(name_a, &diff.told.a), (name_b, &diff.told.b)] {
@@ -737,14 +845,32 @@ impl Renderer {
         Renderer::clipped(&Variable::shown_value(value))
     }
 
+    /// How many lines `list` shows before the line it is about.
+    pub const RENDER_LIST_BEFORE: usize = 4;
+    /// How many lines `list` shows in all.
+    pub const RENDER_LIST_LINES: usize = 10;
+
+    /// A file's text around a line, as `list` shows it: the file's name, then each line numbered,
+    /// the line the run is stopped before marked.
+    pub fn listing(content: &str, file: Option<&str>, line: usize, at: Option<usize>) -> String {
+        let mut text = file.map(|file| format!("{file}:\n")).unwrap_or_default();
+        let first = line.saturating_sub(Renderer::RENDER_LIST_BEFORE).max(1);
+        for (index, line_text) in content
+            .lines()
+            .enumerate()
+            .skip(first - 1)
+            .take(Renderer::RENDER_LIST_LINES)
+        {
+            let number = index + 1;
+            let mark = if Some(number) == at { ">" } else { " " };
+            let _ = writeln!(text, "{mark}{number:>5}  {line_text}");
+        }
+        text
+    }
+
     /// A line of source, numbered.
     pub fn source_line(line: usize, line_text: &str) -> String {
         format!("{line:>6}  {line_text}\n")
-    }
-
-    fn line_column(line: Option<usize>) -> String {
-        line.map(|line| format!("line {line:<4}"))
-            .unwrap_or_else(|| " ".repeat(9))
     }
 
     /// The first line of a text, cut to a line's length.
