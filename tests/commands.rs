@@ -468,3 +468,34 @@ fn agent_shows_the_agents_conversation_and_memory_at_a_point() {
     let gone = machine.gdb_json(&["agent", "s1"]);
     assert_eq!(gone["body"]["entries"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn the_prompt_is_shown_and_given_while_the_run_waits_at_entry() {
+    let machine = Machine::new();
+    machine.start_at_entry(
+        "task release\n  do \"Plan how to {prompt}.\"\nstart release\n",
+        "s1",
+    );
+    assert_has(
+        &machine.gdb_ok(&["info", "prompt", "s1"]),
+        "prompt: none yet; the run takes the session's first prompt\n",
+    );
+    assert_has(
+        &machine.gdb_ok(&["prompt", "s1", "ship 2.4"]),
+        "The run's prompt is now \"ship 2.4\".\n",
+    );
+    assert_has(
+        &machine.gdb_ok(&["inspect", "s1"]),
+        "prompt: \"ship 2.4\" (set from the debugger)\n",
+    );
+    assert_has(
+        &machine.gdb_ok(&["print", "s1", "prompt"]),
+        "prompt = \"ship 2.4\"",
+    );
+    let continued = machine.gdb_ok(&["continue", "s1", "--no-type"]);
+    assert_has(&continued, "Plan how to ship 2.4.");
+    let late = machine.gdb(&["prompt", "s1", "too late"]);
+    assert!(!late.is_ok);
+    assert_has(&late.stderr, "its prompt is fixed");
+    assert_has(&machine.gdb_ok(&["prompt", "s1"]), "prompt: \"ship 2.4\"");
+}

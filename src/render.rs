@@ -1,6 +1,6 @@
 use runa_rt_core::{
     AgentContext, AgentEntry, BreakTarget, Breakpoint, Context, Event, EventBody, FrameView, Input,
-    Inspection, Pending, RunDiff, RunStatus, ThreadView, Value,
+    Inspection, Pending, PromptSource, RunDiff, RunStatus, ThreadView, Value,
 };
 use runa_rt_debug::{
     AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, FileLineTexts, ForkBody,
@@ -231,11 +231,27 @@ impl Renderer {
         }
     }
 
+    /// The run's prompt as `inspect` and `info prompt` show it, with where it came from.
+    pub fn prompt_line(run: &Inspection) -> String {
+        let by = match run.prompt_by {
+            Some(PromptSource::Launch) => " (given at launch)",
+            Some(PromptSource::FirstPrompt) => " (the session's first prompt)",
+            Some(PromptSource::Debugger) => " (set from the debugger)",
+            Some(PromptSource::None) | None => "",
+        };
+        match run.prompt.as_deref() {
+            None => "prompt: none yet; the run takes the session's first prompt\n".to_string(),
+            Some("") => "prompt: none\n".to_string(),
+            Some(prompt) => format!("prompt: {prompt:?}{by}\n"),
+        }
+    }
+
     /// The whole run, as `inspect` shows it.
     pub fn inspection(body: &InspectBody) -> String {
         let run = &body.run;
         let source = SourceView::new(run.entry.as_deref(), &body.map_lines, &body.map_files);
         let mut text = Renderer::run_header(run, &source);
+        text.push_str(&Renderer::prompt_line(run));
         for thread in &run.list_threads {
             text.push_str(&Renderer::thread(thread, &source));
         }

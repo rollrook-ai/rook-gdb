@@ -13,7 +13,7 @@ The tests run runa-gdb's binary against a real runa-rt, built once per test run 
 
 | File | Covers |
 |---|---|
-| `tests/commands.rs` | every command on this machine: breakpoints of each kind, step against next against finish over `run`, print, backtrace, inspect, set, answer, context, fork, diff, `--wait`, typing into the agent's pane |
+| `tests/commands.rs` | every command on this machine: breakpoints of each kind, step against next against finish over `run`, print, backtrace, inspect, set, answer, prompt, context, fork, diff, `--wait`, typing into the agent's pane |
 | `tests/transports.rs` | the debug socket (`runa-rt debug-serve --once`), and the relay through a fake roost that carries `caw` requests out with `runa-rt debug-request`, as a rook does: name lookup, `start`'s spawn, refusals, the token kept out of what is printed |
 | `tests/dap.rs` | `runa-gdb dap` answering an editor's `initialize`, `attach`, `setBreakpoints`, `setExceptionBreakpoints`, `dataBreakpointInfo`, `threads`, `stackTrace`, `scopes`, `variables`, `source`, `setVariable`, `evaluate`, `continue` and the `stopped` event |
 | `tests/protocol.rs` | every request of the protocol against a stopped run, each body read as its type and written back unchanged |

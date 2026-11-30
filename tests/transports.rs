@@ -262,6 +262,8 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             "notes=a=b",
             "--args",
             r#"{"files": ["a", "b"], "signed": true, "version": "2.3"}"#,
+            "--prompt",
+            "Ship 2.4 tonight.",
         ]);
         assert_has(&straight, "Its program runs straight on;");
         let wrong = machine.gdb(&[
@@ -322,7 +324,8 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
                     "options": {"cwd": "/src/app", "harness": "claude", "cookbook": "release",
                                 "debug": true, "name": "ship", "stop_on_entry": false,
                                 "args": {"version": "2.4", "notes": "a=b",
-                                         "files": ["a", "b"], "signed": true}}}),
+                                         "files": ["a", "b"], "signed": true},
+                                "prompt": "Ship 2.4 tonight."}}),
         ]
     );
 }

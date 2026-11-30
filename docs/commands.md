@@ -13,11 +13,13 @@ Every command but `start` and `dap` names the agent it acts on. runa-gdb looks f
 
 ## Starting
 
-`runa-gdb start <cookbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [--arg NAME=VALUE ...] [--args JSON] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the cookbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
+`runa-gdb start <cookbook> --name <agent> --rook <rook> --cwd <dir> [--harness codex] [--no-stop-on-entry] [--arg NAME=VALUE ...] [--args JSON] [--prompt TEXT | --prompt-file FILE] [prompt]` asks the rook, through roost, to start the harness in `<dir>` with the cookbook's program under the debugger, as an agent named `<agent>`, and waits until the rook has started it.
 
 The program stops at entry: once the session starts, its run is stopped before its first statement, before any `on start` handler or the start task, so breakpoints can be set before anything runs. The agent works on its first prompt as it would, and is handed nothing until you go on: `continue` runs to the first breakpoint, `step` stops at the first statement. `--no-stop-on-entry` runs the program straight on instead.
 
 When the cookbook's program starts a task that takes parameters, give each a value with `--arg NAME=VALUE` (repeatable; the value is text), or all of them with `--args '{"version": "2.4", "files": ["a"], "signed": true}'`, whose values are strings (text), arrays of strings (lists) or booleans (yes or no); an `--arg` wins over `--args` for its name. The spawn carries them as `args`, and the rook hands them to the run, which does not start without a value for each parameter (`task release takes version; give it a value`) or with one for a parameter the task does not take.
+
+Every run has a prompt, the words it starts from, which its program reads as `prompt`. The session's first prompt, the last argument, is the run's prompt too; `--prompt TEXT`, or `--prompt-file FILE` for a long one (`-` reads standard input), gives the run another, which the spawn carries as `prompt` and the rook hands runa-rt as `RUNA_RT_PROMPT`. With neither, the run takes the first prompt the session's user submits.
 
 ```
 $ runa-gdb start release --name ship --rook studio --cwd /src/app "Ship version 2.4."
@@ -26,6 +28,20 @@ Its program is paused at entry, before its first statement, once the session sta
 Set breakpoints with runa-gdb break ship ..., then runa-gdb continue ship (or step ship).
 $ runa-gdb inspect ship
 run ship-1795688652123 of cookbook release, debug mode: stopped at entry, before anything has run
+```
+
+## The prompt
+
+`prompt <agent>` shows the run's prompt and where it came from (given at launch, the session's first prompt, or set from the debugger), as `info prompt <agent>` and `inspect` do; `prompt <agent> TEXT` (or `--file FILE`, `-` for standard input) gives it another while the run is stopped at entry, before anything has run, as the protocol's `setPrompt`. Once the run has begun its prompt is fixed, and giving another is refused. `print <agent> prompt` reads it as the program does.
+
+```
+$ runa-gdb info prompt ship
+prompt: none yet; the run takes the session's first prompt
+$ runa-gdb prompt ship "Ship version 2.4 tonight."
+The run's prompt is now "Ship version 2.4 tonight.".
+$ runa-gdb inspect ship
+run ship-1795688652123 of cookbook release, debug mode: stopped at entry, before anything has run
+prompt: "Ship version 2.4 tonight." (set from the debugger)
 ```
 
 ## Breakpoints
@@ -93,7 +109,7 @@ Stopped at watch 3 on check in build:
 
 ## Looking
 
-`print <agent> <name> [--job J]` (a variable, a part as `check.out` or `issues[0]`, a global (of the frame's module by its own name, another module's as `module.name`), `error`, `subject`, `agent.model`, `agent.harness`), `backtrace <agent> [--job J]`, `inspect <agent>`, `events <agent> [--after N]`.
+`print <agent> <name> [--job J]` (a variable, a part as `check.out` or `issues[0]`, a global (of the frame's module by its own name, another module's as `module.name`), `prompt`, `error`, `subject`, `agent.model`, `agent.harness`), `backtrace <agent> [--job J]`, `inspect <agent>`, `events <agent> [--after N]`.
 
 ```
 $ runa-gdb backtrace ship

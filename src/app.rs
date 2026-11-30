@@ -9,7 +9,8 @@ use crate::roost::{RelayLink, Roost};
 use runa_rt_core::{AgentContext, BreakTarget, Context, ForkChange, RunDiff};
 use runa_rt_debug::{
     AnswerBody, BreakpointListBody, Command, EvaluateBody, EventMessage, EventName, EventsBody,
-    Exchange, ForkBody, InspectBody, Request, ResumeBody, SetVariableBody, SourceBody,
+    Exchange, ForkBody, InspectBody, Request, ResumeBody, SetPromptBody, SetVariableBody,
+    SourceBody,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
@@ -39,6 +40,8 @@ pub enum AppError {
 impl App {
     /// How often `--wait` looks for the run's next stop.
     pub const APP_WAIT_INTERVAL: Duration = Duration::from_millis(500);
+    /// What names standard input where a file is read.
+    pub const APP_STDIN_PATH: &'static str = "-";
 
     /// The app with the command line's options.
     pub fn new(options: Options) -> App {
@@ -72,6 +75,26 @@ impl App {
                     body,
                 )?))
             }),
+            CliCommand::Info {
+                what: InfoWhat::Prompt,
+                agent,
+            } => self.show_prompt(&agent),
+            CliCommand::Prompt {
+                agent,
+                prompt,
+                file,
+            } => match App::given_prompt(prompt, file.as_deref())? {
+                Some(prompt) => self.show(
+                    &agent,
+                    Command::SetPrompt,
+                    json!({ "prompt": prompt }),
+                    |body| {
+                        let set: SetPromptBody = App::body(body)?;
+                        Ok(format!("The run's prompt is now {:?}.\n", set.prompt))
+                    },
+                ),
+                None => self.show_prompt(&agent),
+            },
             CliCommand::Delete { agent, id } => self.show(
                 &agent,
                 Command::RemoveBreakpoint,
@@ -405,6 +428,38 @@ impl App {
         )
     }
 
+    /// Show the run's prompt and where it came from.
+    fn show_prompt(&self, agent: &str) -> Result<String, AppError> {
+        self.show(agent, Command::Inspect, Json::Null, |body| {
+            let inspected: InspectBody = App::body(body)?;
+            Ok(Renderer::prompt_line(&inspected.run))
+        })
+    }
+
+    /// A prompt given as text, or in a file (`-` for standard input); `None` for neither.
+    fn given_prompt(
+        prompt: Option<String>,
+        file: Option<&std::path::Path>,
+    ) -> Result<Option<String>, AppError> {
+        if prompt.is_some() {
+            return Ok(prompt);
+        }
+        let Some(file) = file else {
+            return Ok(None);
+        };
+        let read = if file == std::path::Path::new(App::APP_STDIN_PATH) {
+            std::io::read_to_string(std::io::stdin())
+        } else {
+            std::fs::read_to_string(file)
+        };
+        read.map(Some).map_err(|error| {
+            AppError::Usage(format!(
+                "cannot read the prompt from {}: {error}",
+                file.display()
+            ))
+        })
+    }
+
     /// Ask a rook, through roost, to start a session under the debugger as a named agent.
     fn start(&self, args: &StartArgs) -> Result<String, AppError> {
         let roost = Roost::load()?;
@@ -426,6 +481,9 @@ impl App {
         let map_args = App::run_arguments(args)?;
         if !map_args.is_empty() {
             body["options"]["args"] = json!(map_args);
+        }
+        if let Some(prompt) = App::given_prompt(args.prompt.clone(), args.prompt_file.as_deref())? {
+            body["options"]["prompt"] = json!(prompt);
         }
         if let Some(actor) = &self.options.as_agent {
             body["actor"] = json!({"kind": "agent", "id": actor});

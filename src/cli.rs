@@ -67,7 +67,7 @@ pub enum Command {
         /// The variable.
         name: String,
     },
-    /// Show something about the run: `info breakpoints`.
+    /// Show something about the run: `info breakpoints`, `info prompt`.
     Info {
         /// What to show.
         what: InfoWhat,
@@ -109,7 +109,19 @@ pub enum Command {
         /// The agent.
         agent: String,
     },
-    /// Show a variable, a global, or `error`, `subject`, `agent.model`, `agent.harness`.
+    /// Show the run's prompt, the words it starts from, or give it another before the run begins,
+    /// while it is stopped at entry.
+    Prompt {
+        /// The agent.
+        agent: String,
+        /// The new prompt; the prompt is shown when left out.
+        #[arg(conflicts_with = "file")]
+        prompt: Option<String>,
+        /// Read the new prompt from a file, `-` for standard input.
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+    /// Show a variable, a global, or `prompt`, `error`, `subject`, `agent.model`, `agent.harness`.
     Print {
         /// The agent.
         agent: String,
@@ -204,6 +216,8 @@ pub enum Command {
 pub enum InfoWhat {
     /// The breakpoints and watches.
     Breakpoints,
+    /// The run's prompt, and where it came from.
+    Prompt,
 }
 
 /// What a session started under the debugger is.
@@ -234,6 +248,13 @@ pub struct StartArgs {
     /// strings or a boolean; an `--arg` for the same name wins.
     #[arg(long = "args", value_name = "JSON")]
     pub args_json: Option<String>,
+    /// The run's prompt, the words its program reads as `prompt`; the session's first prompt when
+    /// left out.
+    #[arg(long, conflicts_with = "prompt_file")]
+    pub prompt: Option<String>,
+    /// Read the run's prompt from a file, `-` for standard input, for a long one.
+    #[arg(long)]
+    pub prompt_file: Option<PathBuf>,
     /// The session's first prompt.
     pub list_prompt: Vec<String>,
 }

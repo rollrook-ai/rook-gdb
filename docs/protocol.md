@@ -27,7 +27,7 @@ Events carry `logSeq`, the event of the run's log they came from. A connection t
 | thread | the session's own agent (id 1, `agent`), and each subagent running a job (`job j1 (task)`); ids are runa-rt's thread numbers plus one. A job run in turn is frames on the thread that started it. The run stops and goes on as one: `allThreadsStopped` and `allThreadsContinued` are always true |
 | stack frame | a frame of a task or handler, innermost first; `id` is runa-rt's frame id, unique in the run; `line`, `column`, `endLine`, `endColumn` the span of its next instruction; `instructionPointerReference` is `FUNCTION:PC`, as `context` takes it; `lineText` the line's source; `file` and `source` the file it is in |
 | source | one of the program's files, carried in the runa-bin's `sources`: `name` its path from the cookbook root (`optimize/diagnose.runa`), `sourceReference` 1 for the entry and one more for each file after it, read with `source` |
-| scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, and the frame's `error` and `subject`), `Agent` (below), `Globals` |
+| scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, the frame's `error` and `subject`, and the run's `prompt`), `Agent` (below), `Globals` |
 | scope `Agent` | the agent of the frame's thread, as it is now: `model`; `context` (`N entries · T tokens`), whose parts are the conversation's entries, `[index] role` with the entry's text, newest last; `memory` (`N files`), whose parts are the memory files, each by its path with its text. Marked `expensive`, as reading it reads the agent's transcript; it is what `agentContext` gives at the end |
 | variable | a name's value: text quoted (`"2.4"`), a list as JSON, an answer `yes` or `no`, a command `ok, exit 0`, a job `job j1 (done): …`; `type` is the kind. A list's items (`[0]`…), a command's `ok`, `out` and `code`, a job's `status`, `result` and `error` are its parts, read with its `variablesReference` |
 | line breakpoint | `break LINE` (the entry's) or `break FILE:LINE`: stops before the statements on a line of a file; `setBreakpoints`, one file at a time |
@@ -70,10 +70,11 @@ runa-rt's own:
 
 | Request | Arguments | Body |
 |---|---|---|
-| `inspect` | | `run`: the run as `runa-rt status --json` shows it (status, threads with frames and variables, what each waits on, breakpoints, stepping, where it stopped, jobs, its last 40 events, and `entry`, the entry file's name); `lines`: the text of each line of the entry it names; `files`: the text of each line it names, file by file (`{"optimize/diagnose.runa": {"5": "…"}}`) |
+| `inspect` | | `run`: the run as `runa-rt status --json` shows it (its `prompt`, `null` while it waits for the session's first prompt, and `prompt_by`: `launch`, `first_prompt`, `debugger` or `none`; status, threads with frames and variables, what each waits on, breakpoints, stepping, where it stopped, jobs, its last 40 events, and `entry`, the entry file's name); `lines`: the text of each line of the entry it names; `files`: the text of each line it names, file by file (`{"optimize/diagnose.runa": {"5": "…"}}`) |
 | `breakpoints` | | `breakpoints` as runa-rt keeps them (`id`, `target`, `places`, `hits`), `lines`, `files`, `entry` |
 | `addBreakpoint` | `target`: `{"type": "line", "line": 5}` (the entry's), `{"type": "line", "line": 5, "file": "optimize/diagnose.runa"}`, `{"type": "ask"}`, `{"type": "event", "event": "edit", "pattern": "*.md"}`, `{"type": "watch", "name": "version"}` | as `breakpoints`, with `added` |
 | `removeBreakpoint` | `{"id"}`, or `{"line"}` with `file` for a file other than the entry | as `breakpoints` |
+| `setPrompt` | `prompt` | `prompt`: the run's prompt now. Gives the run its prompt, or another, before it begins (in debug mode, stopped at entry); refused once anything has run |
 | `answer` | `value` (JSON: `true`, `["a"]`, `"text"`), `why`, `job` | `pending`: what the thread waits on, the answer in it; `stopped`: whether the run is stopped, so it takes the answer as it goes on rather than as the agent ends its turn |
 | `context` | `seq`, or `at` (`FUNCTION:PC` or `FUNCTION:PC#HIT`), or neither for the end | the context at the point, as `runa-rt context` prints it ([runa-rt's data-flow.md](https://github.com/rollrook-ai/runa-rt/blob/main/docs/data-flow.md)) |
 | `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
@@ -109,7 +110,7 @@ A file is named by its path as the runa-bin's `sources` name it, which every `fi
 |---|---|---|
 | `stopped` | `paused` | `reason` (`breakpoint`, `data breakpoint`, `step`, `pause`, `entry` for a run stopped as it starts and for a fork at its point), `description` in runa-rt's words (`breakpoint 2`, `watch 3 on version`, `next`, `entry`, `fork`), `threadId`, `allThreadsStopped`, `hitBreakpointIds`, `line`, `file`, `entry` (the entry file's name), `lineText`, `function` |
 | `continued` | `resumed` | `threadId`, `allThreadsContinued`, `by` |
-| `output` | `told` (`console`: `step: …`, `question: …`), `answered` (`console`), `sh` (`stdout`: `$ command (exit 0)`), `warned` (`important`), `unanswered`, `runtime_error`, `run_failed` (`stderr`) | `category`, `output`, `line`, `file`, and `data`: the log event as runa-rt wrote it |
+| `output` | `told` (`console`: `step: …`, `question: …`, `prompt: …`), `answered` (`console`), `prompt_set` (`console`: `prompt, by first_prompt: …`; none for a run that began with no prompt), `sh` (`stdout`: `$ command (exit 0)`), `warned` (`important`), `unanswered`, `runtime_error`, `run_failed` (`stderr`) | `category`, `output`, `line`, `file`, and `data`: the log event as runa-rt wrote it |
 | `terminated` | `finished` (`status: done`; a done run goes on when a handler is set off again), `run_failed` (`failed`) | `status` |
 | `thread` | `job_attached` (`started`), `job_done` (`exited`) | `reason`, `threadId` |
 | `breakpoint` | `breakpoint_set` (`new`), `breakpoint_cleared` (`removed`) | `reason`, `breakpoint` |
@@ -157,3 +158,4 @@ This is version 1. Requests, arguments, body fields and events are only added; a
 | Added | Version |
 |---|---|
 | `agentContext`, and the `Agent` scope of every frame | stays 1: an old client never sends the request, and shows the scope as any other |
+| `setPrompt`, `prompt` in the `Run` scope, `prompt` and `prompt_by` in `inspect`'s `run` | stays 1: an old client never sends the request, and shows the variable and ignores the fields |
