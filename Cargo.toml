@@ -1,7 +1,7 @@
 [package]
 name = "runa-gdb"
 description = "The Runa debugger: stops, inspects, changes, forks and compares cookbook runs, on this machine or through roost"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.89"
