@@ -11,8 +11,8 @@ name = "runa-gdb"
 path = "src/main.rs"
 
 [dependencies]
-runa-rt-core = { path = "../runa-rt-python/crates/runa-rt-core" }
-runa-rt-debug = { path = "../runa-rt-python/crates/runa-rt-debug" }
+runa-rt-core = { git = "https://github.com/rollrook-ai/runa-rt.git", rev = "0525295" }
+runa-rt-debug = { git = "https://github.com/rollrook-ai/runa-rt.git", rev = "0525295" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -25,8 +25,8 @@ native-tls = "0.2"
 openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
-runa-bin = { path = "../runa-cc-python/crates/runa-bin" }
-runa-cc = { path = "../runa-cc-python/crates/runa-cc", default-features = false }
+runa-bin = { git = "https://github.com/rollrook-ai/runa-cc.git", rev = "9ac6cbf" }
+runa-cc = { git = "https://github.com/rollrook-ai/runa-cc.git", rev = "9ac6cbf", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"
