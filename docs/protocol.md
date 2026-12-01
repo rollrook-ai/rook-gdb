@@ -29,14 +29,14 @@ Events carry `logSeq`, the event of the run's log they came from. A connection t
 | source | one of the program's files, carried in the runa-bin's `sources`: `name` its path from the cookbook root (`optimize/diagnose.runa`), `sourceReference` 1 for the entry and one more for each file after it, read with `source` |
 | scopes | `Locals` (the frame's variables that are not parameters), `Parameters` (left out when the task takes none), `Run` (`agent.harness`, `agent.model`, the frame's `error` and `subject`, and the run's `prompt`), `Agent` (below), `Globals` |
 | scope `Agent` | the agent of the frame's thread, as it is now: `model`; `context` (`N entries · T tokens`), whose parts are the conversation's entries, `[index] role` with the entry's text, newest last; `memory` (`N files`), whose parts are the memory files, each by its path with its text. Marked `expensive`, as reading it reads the agent's transcript; it is what `agentContext` gives at the end |
-| variable | a name's value: text quoted (`"2.4"`), a list as JSON, an answer `yes` or `no`, a command `ok, exit 0`, a job `job j1 (done): …`; `type` is the kind. A list's items (`[0]`…), a command's `ok`, `out` and `code`, a job's `status`, `result` and `error` are its parts, read with its `variablesReference` |
+| variable | a name's value as Python's `repr()` writes it (`'2.4'`, `3`, `['a', 'b']`, `{'a': 1}`, `True`, `None`, `ShResult(ok=True, out='ok\n', code=0)`), a job with its status and result; `type` is its Python type (`str`, `int`, `list`, `dict`, `ShResult`, `Job`, `Window`, …). A list's items (`[0]`…), a command's `ok`, `out` and `code`, a job's `status`, `result` and `error` are its parts, read with its `variablesReference` |
 | line breakpoint | `break LINE` (the entry's) or `break FILE:LINE`: stops before the statements on a line of a file; `setBreakpoints`, one file at a time |
 | exception filter `ask` | `break ask`: stops before every question; `setExceptionBreakpoints` with `filters: ["ask"]` |
 | exception filter `event`, with a condition | `break on EVENT [PATTERN]`: stops before a handler an event sets off; `setExceptionBreakpoints` with `filterOptions: [{"filterId": "event", "condition": "edit CHANGELOG.md"}]`, one per breakpoint |
 | data breakpoint | `watch NAME`: stops after a write of a variable of that name, in any frame; `dataId` is the name; `dataBreakpointInfo`, `setDataBreakpoints` |
 | `stepIn`, `next`, `stepOut`, `continue`, `pause` | `step`, `next`, `finish`, `continue`, `pause` |
-| `setVariable` | `set NAME VALUE` on the innermost frame of a thread, its Locals or Parameters; the value is JSON or bare text |
-| `evaluate` | `print NAME`: a variable, a part (`check.out`, `issues[0]`), a global or a run name, in the frame given, else the innermost frame of the agent's thread, or of `job`'s |
+| `setVariable` | `set NAME VALUE` on the innermost frame of a thread, its Locals or Parameters; the value is a Python literal, sent as text (`"'2.4.1'"`, `"['a', 'b']"`, `"{'a': 1}"`), and anything else is refused |
+| `evaluate` | `print EXPRESSION`: a Python expression (variables, globals, run names, fields, indexing, operators, methods and built-ins: `check.out`, `len(files) + 1`), evaluated on a copy of the frame given, else of the innermost frame of the agent's thread, or of `job`'s |
 
 A reference (`variablesReference`) is worked out from the run, not kept, so it means the same on every connection and in `debug-request`, which keeps nothing; a part reference names its variable by its place among its scope's names, so it holds while the run stays stopped, as DAP asks.
 
@@ -64,7 +64,7 @@ DAP's:
 | `continue`, `next`, `stepIn`, `stepOut` | `threadId` | `allThreadsContinued`, `instruction` (below) |
 | `pause` | `threadId` | none |
 | `setVariable` | `variablesReference`, `name`, `value`; or `variablesReference` 0 and `job`, for the innermost frame of the agent's thread or of `job`'s | `value`, `type`, `variablesReference` |
-| `evaluate` | `expression`, `frameId`, `job` | `result`, `type`, `variablesReference`, and `value` as runa-rt keeps it |
+| `evaluate` | `expression`, `frameId`, `job` | `result` (its `repr()`), `type` (its Python type), `variablesReference`, and `value` as runa-rt keeps it (`{"type": "str", "value": "prod"}`, `{"type": "list", "items": […]}`) |
 
 runa-rt's own:
 
@@ -75,9 +75,9 @@ runa-rt's own:
 | `addBreakpoint` | `target`: `{"type": "line", "line": 5}` (the entry's), `{"type": "line", "line": 5, "file": "optimize/diagnose.runa"}`, `{"type": "ask"}`, `{"type": "event", "event": "edit", "pattern": "*.md"}`, `{"type": "watch", "name": "version"}` | as `breakpoints`, with `added` |
 | `removeBreakpoint` | `{"id"}`, or `{"line"}` with `file` for a file other than the entry | as `breakpoints` |
 | `setPrompt` | `prompt` | `prompt`: the run's prompt now. Gives the run its prompt, or another, before it begins (in debug mode, stopped at entry); refused once anything has run |
-| `answer` | `value` (JSON: `true`, `["a"]`, `"text"`), `why`, `job` | `pending`: what the thread waits on, the answer in it; `stopped`: whether the run is stopped, so it takes the answer as it goes on rather than as the agent ends its turn |
+| `answer` | `value` (JSON: `true` for a yes or no, `["a"]` for a list, `"text"` for a text or a choice, a window's number, a list of them, or `null` for none), `why`, `job` | `pending`: what the thread waits on, the answer in it; `stopped`: whether the run is stopped, so it takes the answer as it goes on rather than as the agent ends its turn |
 | `context` | `seq`, or `at` (`FUNCTION:PC` or `FUNCTION:PC#HIT`), or neither for the end | the context at the point, as `runa-rt context` prints it ([runa-rt's data-flow.md](https://github.com/rollrook-ai/runa-rt/blob/main/docs/data-flow.md)) |
-| `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
+| `fork` | `seq`, `change` (`{"type": "answer", "value", "why"}`, `{"type": "variable", "name", "value", "job"}`, its `value` a Python literal as `setVariable` takes it, `{"type": "nothing"}`), `session`, `runId` | `run`, `parent`, `session`, `instruction` |
 | `diff` | `other`, `base` (the served run by default) | the diff, as `runa-rt diff` prints it |
 | `agentContext` | `seq`, or `at`, or neither for the end (as `context`); `job`, for that job's subagent; `limit`, at most this many entries (200 when left out, 1000 at most) | what the agent had in its context window at the point, and the memory its harness loads, as `runa-rt agent-context` prints it (below) |
 | `events` | `afterSeq` | `events` the run wrote after it, as protocol events, and `lastSeq`; with no `afterSeq`, only `lastSeq` |
@@ -120,11 +120,11 @@ Every other log event is left out; `context` and `inspect` read them.
 
 ## Stopping at entry
 
-A run started in debug mode stops before its first statement, before its `on start` handlers and its start task: a `stopped` event with reason `entry`, and no line or function, as nothing has run. The agent's turns end with nothing handed until a client goes on, so breakpoints can be set first. A run started with `runa-rt run start --no-stop-on-entry`, or with `RUNA_RT_STOP_ON_ENTRY=0` in its environment, runs straight on; an `attach` with `stopOnEntry: false` moves a run stopped at entry on, as `continue` would.
+A run started in debug mode stops before its first statement, before its `@OnStart` handlers and its start task: a `stopped` event with reason `entry`, and no line or function, as nothing has run. The agent's turns end with nothing handed until a client goes on, so breakpoints can be set first. A run started with `runa-rt run start --no-stop-on-entry`, or with `RUNA_RT_STOP_ON_ENTRY=0` in its environment, runs straight on; an `attach` with `stopOnEntry: false` moves a run stopped at entry on, as `continue` would.
 
 ## Answering at a stop
 
-`answer` answers the question a thread waits on, or, when the run is stopped before an `ask` and the question has not been put to the agent, that question: runa-rt fills it in, writes it `answered` with `by: debugger` and the reason, and leaves the run stopped (`stopped: true`), with no `told` and nothing typed. Going on (`continue`, `next`, `stepIn`, `stepOut`) then runs from the answered question as if the agent had answered it. `fork` takes the debugger's `answer` input as an answer point too; a fork there takes the new answer at the same stop and goes on, its `instruction` the step it then hands.
+`answer` answers the question a thread waits on, or, when the run is stopped before a question (`Ask`, `AskText`, …) and the question has not been put to the agent, that question: runa-rt fills it in, writes it `answered` with `by: debugger` and the reason, and leaves the run stopped (`stopped: true`), with no `told` and nothing typed. Going on (`continue`, `next`, `stepIn`, `stepOut`) then runs from the answered question as if the agent had answered it. `fork` takes the debugger's `answer` input as an answer point too; a fork there takes the new answer at the same stop and goes on, its `instruction` the step it then hands.
 
 ## Going on hands the agent a step
 
