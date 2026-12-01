@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "runa-bin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "runa-cc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "runa-bin",
  "runa-eval",
@@ -645,7 +645,7 @@ dependencies = [
 
 [[package]]
 name = "runa-eval"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "runa-bin",
  "serde",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "runa-gdb"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "native-tls",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "runa-rt-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "runa-bin",
  "runa-eval",
@@ -683,7 +683,7 @@ dependencies = [
 
 [[package]]
 name = "runa-rt-debug"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "runa-bin",
  "runa-rt-core",
