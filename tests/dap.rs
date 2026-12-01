@@ -9,7 +9,14 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-const RELEASE: &str = "task release\n  let version = \"2.4\"\n  do \"Cut tmp-release and build it.\"\n  if ask \"Do the tests pass?\"\n    do \"Tag version {version}.\"\nstart release\n";
+const RELEASE: &str = r#"from runa import Ask, Do, Start
+def release():
+    version = "2.4"
+    Do("Cut tmp-release and build it.")
+    if Ask("Do the tests pass?"):
+        Do(f"Tag version {version}.")
+Start(release)
+"#;
 
 /// An editor's end of `runa-gdb dap`.
 struct Editor {
@@ -87,7 +94,7 @@ fn the_adapter_speaks_dap_to_an_editor_and_runa_rt_behind_it() {
     editor.until(|message| message["event"] == "initialized");
     let set = editor.request(
         "setBreakpoints",
-        json!({"source": {"name": "pb.runa"}, "breakpoints": [{"line": 4}, {"line": 1000}]}),
+        json!({"source": {"name": "pb.runa"}, "breakpoints": [{"line": 5}, {"line": 1000}]}),
     );
     assert_eq!(set["body"]["breakpoints"][0]["verified"], true);
     assert_eq!(set["body"]["breakpoints"][1]["verified"], false);
@@ -111,30 +118,33 @@ fn the_adapter_speaks_dap_to_an_editor_and_runa_rt_behind_it() {
     );
     let trace = editor.request("stackTrace", json!({"threadId": 1}));
     let frame = trace["body"]["stackFrames"][0].clone();
-    assert_eq!(frame["line"], 4);
+    assert_eq!(frame["line"], 5);
     assert_eq!(frame["source"]["sourceReference"], 1);
     let source = editor.request("source", json!({"sourceReference": 1}));
     assert!(
         source["body"]["content"]
             .as_str()
             .unwrap()
-            .starts_with("task release")
+            .starts_with("from runa import")
     );
     let scopes = editor.request("scopes", json!({"frameId": frame["id"]}));
     let locals = scopes["body"]["scopes"][0]["variablesReference"].clone();
     let variables = editor.request("variables", json!({"variablesReference": locals}));
     assert_eq!(variables["body"]["variables"][0]["name"], "version");
-    assert_eq!(variables["body"]["variables"][0]["value"], "\"2.4\"");
+    assert_eq!(variables["body"]["variables"][0]["value"], "'2.4'");
+    assert_eq!(variables["body"]["variables"][0]["type"], "str");
     let changed = editor.request(
         "setVariable",
-        json!({"variablesReference": locals, "name": "version", "value": "\"2.5\""}),
+        json!({"variablesReference": locals, "name": "version", "value": "['2.5', 2]"}),
     );
-    assert_eq!(changed["body"]["value"], "\"2.5\"");
+    assert_eq!(changed["body"]["value"], "['2.5', 2]");
+    assert_eq!(changed["body"]["type"], "list");
     let evaluated = editor.request(
         "evaluate",
-        json!({"expression": "version", "frameId": frame["id"], "context": "hover"}),
+        json!({"expression": "version[0] + \" \" + str(version[1])", "frameId": frame["id"], "context": "watch"}),
     );
-    assert_eq!(evaluated["body"]["result"], "\"2.5\"");
+    assert_eq!(evaluated["body"]["result"], "'2.5 2'");
+    assert_eq!(evaluated["body"]["type"], "str");
     let continued = editor.request("continue", json!({"threadId": 1}));
     assert!(
         continued["body"]["instruction"]["text"]

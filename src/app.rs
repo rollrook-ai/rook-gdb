@@ -124,15 +124,25 @@ impl App {
                     Ok("The run stops before its next statement.\n".to_string())
                 })
             }
-            CliCommand::Print { agent, name, job } => self.show(
-                &agent,
-                Command::Evaluate,
-                json!({ "expression": name, "job": job }),
-                |body| {
-                    let evaluated: EvaluateBody = App::body(body)?;
-                    Ok(format!("{name} = {}\n", evaluated.result))
-                },
-            ),
+            CliCommand::Print {
+                agent,
+                list_words,
+                job,
+            } => {
+                let expression = list_words.join(" ");
+                self.show(
+                    &agent,
+                    Command::Evaluate,
+                    json!({ "expression": expression, "job": job }),
+                    |body| {
+                        let evaluated: EvaluateBody = App::body(body)?;
+                        Ok(format!(
+                            "{}\n",
+                            Renderer::typed(&expression, &evaluated.kind, &evaluated.result)
+                        ))
+                    },
+                )
+            }
             CliCommand::Backtrace { agent, job } => {
                 self.show(&agent, Command::Inspect, Json::Null, |body| {
                     let inspected: InspectBody = App::body(body)?;
@@ -174,7 +184,10 @@ impl App {
                 json!({ "variablesReference": 0, "name": name, "value": value, "job": job }),
                 |body| {
                     let set: SetVariableBody = App::body(body)?;
-                    Ok(format!("{name} = {}\n", set.value))
+                    Ok(format!(
+                        "{}\n",
+                        Renderer::typed(&name, &set.kind, &set.value)
+                    ))
                 },
             ),
             CliCommand::Answer {
@@ -408,7 +421,7 @@ impl App {
                     .ok_or_else(|| AppError::Usage("--set takes NAME=VALUE".to_string()))?;
                 ForkChange::Variable {
                     name: name.to_string(),
-                    value: App::json_or_text(value),
+                    value: value.to_string(),
                     job: args.job.clone(),
                 }
             }
@@ -526,7 +539,8 @@ impl App {
     }
 
     /// The run's arguments from `--args`, a JSON object, then `--arg NAME=VALUE`, whose value is
-    /// text and wins over the object's for its name.
+    /// text and wins over the object's for its name; the run parses each by its parameter's
+    /// annotation.
     fn run_arguments(args: &StartArgs) -> Result<BTreeMap<String, Json>, AppError> {
         let mut map_args = BTreeMap::new();
         if let Some(text) = &args.args_json {
@@ -537,17 +551,7 @@ impl App {
                     "--args is a JSON object mapping each parameter to its value".to_string(),
                 ));
             };
-            for (name, value) in map_json {
-                let is_list_of_text = value
-                    .as_array()
-                    .is_some_and(|list_items| list_items.iter().all(Json::is_string));
-                if !(value.is_string() || value.is_boolean() || is_list_of_text) {
-                    return Err(AppError::Usage(format!(
-                        "--args gives {name} a value that is not a string, an array of strings or a boolean"
-                    )));
-                }
-                map_args.insert(name, value);
-            }
+            map_args.extend(map_json);
         }
         for spec in &args.list_args {
             let Some((name, value)) = spec

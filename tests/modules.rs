@@ -7,8 +7,24 @@ use serde_json::json;
 use std::path::Path;
 
 const MANIFEST: &str = "[cookbook]\nname = \"multi\"\nversion = \"0.1.0\"\ndescription = \"A cookbook of two files.\"\nentry = \"main.runa\"\n";
-const MAIN: &str = "from optimize.diagnose import diagnose\n\ntask main\n  do \"Prepare.\"\n  run diagnose(\"memory\")\n  do \"Deliver.\"\n\nstart main\n";
-const DIAGNOSE: &str = "let threshold = \"0.8\"\n\ntask diagnose(signal)\n  let found = signal\n  do \"Diagnose {signal} above {threshold}.\"\n  do \"Done diagnosing.\"\n";
+const MAIN: &str = r#"from runa import Do, Start
+from optimize.diagnose import diagnose
+
+def main():
+    Do("Prepare.")
+    diagnose("memory")
+    Do("Deliver.")
+
+Start(main)
+"#;
+const DIAGNOSE: &str = r#"from runa import Do
+threshold = 0.8
+
+def diagnose(signal):
+    found = signal
+    Do(f"Diagnose {signal} above {threshold}.")
+    Do("Done diagnosing.")
+"#;
 /// The environment variable naming cookbook directories, joined by `:`, for the smoke test.
 const SMOKE_COOKBOOKS: &str = "RUNA_GDB_SMOKE_COOKBOOKS";
 /// How many turns the fake agent takes at most before a smoke run must have stopped.
@@ -30,18 +46,18 @@ fn a_breakpoint_on_a_file_and_line_stops_there_and_every_place_shows_its_file() 
     let machine = Machine::new();
     start(&machine, "m1");
     assert_eq!(
-        machine.gdb_ok(&["break", "m1", "optimize/diagnose.runa:5"]),
-        "Breakpoint 1 at optimize/diagnose.runa line 5:\n     5    do \"Diagnose {signal} above {threshold}.\"\n"
+        machine.gdb_ok(&["break", "m1", "optimize/diagnose.runa:6"]),
+        "Breakpoint 1 at optimize/diagnose.runa line 6:\n     6      Do(f\"Diagnose {signal} above {threshold}.\")\n"
     );
     assert_eq!(
-        machine.gdb_ok(&["break", "m1", "6"]),
-        "Breakpoint 2 at line 6:\n     6    do \"Deliver.\"\n"
+        machine.gdb_ok(&["break", "m1", "7"]),
+        "Breakpoint 2 at line 7:\n     7      Do(\"Deliver.\")\n"
     );
     assert_eq!(
         machine.gdb_ok(&["info", "breakpoints", "m1"]),
         "Num  What                        Hits\n\
-         1    optimize/diagnose.runa:5    0    do \"Diagnose {signal} above {threshold}.\"\n\
-         2    line 6                      0    do \"Deliver.\"\n"
+         1    optimize/diagnose.runa:6    0    Do(f\"Diagnose {signal} above {threshold}.\")\n\
+         2    line 7                      0    Do(\"Deliver.\")\n"
     );
     let refused = machine.gdb(&["break", "m1", "diagnose.runa:40"]);
     assert_eq!(
@@ -58,32 +74,32 @@ fn a_breakpoint_on_a_file_and_line_stops_there_and_every_place_shows_its_file() 
     let inspected = machine.gdb_ok(&["inspect", "m1"]);
     assert_has(
         &inspected,
-        "debug mode: stopped at optimize/diagnose.runa line 5 (breakpoint 1)",
+        "debug mode: stopped at optimize/diagnose.runa line 6 (breakpoint 1)",
     );
     assert_has(
         &inspected,
-        "  #0  optimize.diagnose.diagnose  optimize/diagnose.runa line 5    do \"Diagnose {signal} above {threshold}.\"\n",
+        "  #0  optimize.diagnose.diagnose  optimize/diagnose.runa line 6    Do(f\"Diagnose {signal} above {threshold}.\")\n",
     );
     assert_has(
         &inspected,
-        "  #1  main                        line 5    run diagnose(\"memory\")\n",
+        "  #1  main                        line 6    diagnose(\"memory\")\n",
     );
     let backtrace = machine.gdb_ok(&["backtrace", "m1"]);
     assert_has(
         &backtrace,
-        "#0  optimize.diagnose.diagnose  optimize/diagnose.runa line 5    do \"Diagnose {signal} above {threshold}.\"\n      found = \"memory\"\n      signal = \"memory\"\n",
+        "#0  optimize.diagnose.diagnose  optimize/diagnose.runa line 6    Do(f\"Diagnose {signal} above {threshold}.\")\n      found: str = 'memory'\n      signal: str = 'memory'\n",
     );
     assert_eq!(
         machine.gdb_ok(&["print", "m1", "threshold"]),
-        "threshold = \"0.8\"\n"
+        "threshold: float = 0.8\n"
     );
     assert_eq!(
         machine.gdb_ok(&["list", "m1"]),
-        "optimize/diagnose.runa:\n     1  let threshold = \"0.8\"\n     2  \n     3  task diagnose(signal)\n     4    let found = signal\n>    5    do \"Diagnose {signal} above {threshold}.\"\n     6    do \"Done diagnosing.\"\n"
+        "optimize/diagnose.runa:\n     2  threshold = 0.8\n     3  \n     4  def diagnose(signal):\n     5      found = signal\n>    6      Do(f\"Diagnose {signal} above {threshold}.\")\n     7      Do(\"Done diagnosing.\")\n"
     );
     assert_has(
-        &machine.gdb_ok(&["list", "m1", "main.runa:6"]),
-        "main.runa:\n     2  \n     3  task main\n",
+        &machine.gdb_ok(&["list", "m1", "main.runa:7"]),
+        "main.runa:\n     3  \n     4  def main():\n",
     );
     let json = machine.gdb_json(&["inspect", "m1"]);
     assert_eq!(
@@ -97,22 +113,22 @@ fn a_breakpoint_on_a_file_and_line_stops_there_and_every_place_shows_its_file() 
     let stepped = machine.gdb_ok(&["step", "m1", "--no-type"]);
     assert_has(
         &stepped,
-        "[cookbook pb, optimize/diagnose.runa line 5] Diagnose memory above 0.8.",
+        "[cookbook pb, optimize/diagnose.runa line 6] Diagnose memory above 0.8.",
     );
     assert_eq!(machine.stop("m1"), None);
     let after = machine.gdb_json(&["inspect", "m1"]);
-    assert_eq!(after["body"]["run"]["paused"]["line"], 6);
+    assert_eq!(after["body"]["run"]["paused"]["line"], 7);
     assert_eq!(
         after["body"]["run"]["paused"]["file"],
         "optimize/diagnose.runa"
     );
     assert_eq!(
-        machine.gdb_ok(&["clear", "m1", "diagnose.runa:5"]),
-        "Cleared the breakpoints on diagnose.runa line 5.\n"
+        machine.gdb_ok(&["clear", "m1", "diagnose.runa:6"]),
+        "Cleared the breakpoints on diagnose.runa line 6.\n"
     );
     assert_has(
         &machine.gdb_ok(&["info", "breakpoints", "m1"]),
-        "2    line 6 ",
+        "2    line 7 ",
     );
 }
 
@@ -120,14 +136,14 @@ fn a_breakpoint_on_a_file_and_line_stops_there_and_every_place_shows_its_file() 
 fn the_protocol_takes_and_gives_the_file_beside_the_line() {
     let machine = Machine::new();
     start(&machine, "m2");
-    let added = machine.gdb_json(&["break", "m2", "optimize.diagnose:6"]);
+    let added = machine.gdb_json(&["break", "m2", "optimize.diagnose:7"]);
     assert_eq!(
         added["body"]["added"]["target"],
-        json!({"type": "line", "line": 6, "file": "optimize/diagnose.runa"})
+        json!({"type": "line", "line": 7, "file": "optimize/diagnose.runa"})
     );
     assert_eq!(
-        added["body"]["files"]["optimize/diagnose.runa"]["6"],
-        "  do \"Done diagnosing.\""
+        added["body"]["files"]["optimize/diagnose.runa"]["7"],
+        "    Do(\"Done diagnosing.\")"
     );
     assert_eq!(added["body"]["entry"], "main.runa");
     machine.stop("m2");
@@ -142,8 +158,8 @@ fn the_protocol_takes_and_gives_the_file_beside_the_line() {
         .unwrap()
         .clone();
     assert_eq!(stopped["body"]["file"], "optimize/diagnose.runa");
-    assert_eq!(stopped["body"]["line"], 6);
-    assert_eq!(stopped["body"]["lineText"], "  do \"Done diagnosing.\"");
+    assert_eq!(stopped["body"]["line"], 7);
+    assert_eq!(stopped["body"]["lineText"], "    Do(\"Done diagnosing.\")");
     let output = events["body"]["events"]
         .as_array()
         .unwrap()
@@ -162,7 +178,7 @@ fn the_protocol_takes_and_gives_the_file_beside_the_line() {
         output["body"]["data"]["location"]["file"],
         "optimize/diagnose.runa"
     );
-    let removed = machine.gdb_json(&["clear", "m2", "optimize/diagnose.runa:6"]);
+    let removed = machine.gdb_json(&["clear", "m2", "optimize/diagnose.runa:7"]);
     assert_eq!(removed["body"]["breakpoints"], json!([]));
 }
 
@@ -202,9 +218,12 @@ fn smoke(root: &Path) {
         }
         let pending = &run["threads"][0]["pending"];
         if pending["kind"] == "ask" {
+            let first_option = pending["options"][0].as_str().unwrap_or("one");
             let list_answer: Vec<&str> = match pending["form"].as_str().unwrap() {
                 "yes" => vec!["yes"],
                 "list" => vec!["--item", "one"],
+                "choice" => vec!["--choice", first_option],
+                "window" | "windows" => vec!["--none"],
                 _ => vec!["--text", "/tmp/smoke"],
             };
             let mut list_args = vec!["answer", "--session", "k1"];

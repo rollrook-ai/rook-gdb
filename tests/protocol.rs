@@ -12,7 +12,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
 
-const RELEASE: &str = "let owner = \"ops\"\ntask release(target)\n  let version = \"2.4\"\n  let check = sh \"echo ok\"\n  if ask \"Do the tests pass?\"\n    do \"Tag version {version}.\"\n\ntask main\n  run release(\"prod\")\n\nstart main\n";
+const RELEASE: &str = r#"from runa import Ask, Do, Sh, Start
+owner = "ops"
+def release(target):
+    version = "2.4"
+    check = Sh("echo ok")
+    if Ask("Do the tests pass?"):
+        Do(f"Tag version {version}.")
+def main():
+    release("prod")
+Start(main)
+"#;
 
 fn exchange(machine: &Machine, command: Command, arguments: Json) -> Exchange {
     let request = Message::Request(Request::new(7, command, arguments));
@@ -60,7 +70,7 @@ fn every_request_reads_and_writes_back_as_its_type() {
     let set: BreakpointsBody = round_trip(&exchange(
         &machine,
         Command::SetBreakpoints,
-        json!({"breakpoints": [{"line": 5}]}),
+        json!({"breakpoints": [{"line": 6}]}),
     ));
     assert!(set.list_breakpoints[0].verified);
     let _: BreakpointsBody = round_trip(&exchange(
@@ -108,7 +118,7 @@ fn every_request_reads_and_writes_back_as_its_type() {
             .iter()
             .map(|frame| (frame.name.as_str(), frame.line))
             .collect::<Vec<_>>(),
-        [("release", 5), ("main", 9)]
+        [("release", 6), ("main", 9)]
     );
     let scopes: ScopesBody = round_trip(&exchange(
         &machine,
@@ -132,10 +142,15 @@ fn every_request_reads_and_writes_back_as_its_type() {
             map_variables.insert(variable.name.clone(), variable);
         }
     }
-    assert_eq!(map_variables["target"].value, "\"prod\"");
-    assert_eq!(map_variables["owner"].value, "\"ops\"");
-    assert_eq!(map_variables["agent.harness"].value, "\"claude\"");
-    assert_eq!(map_variables["check"].value, "ok, exit 0");
+    assert_eq!(map_variables["target"].value, "'prod'");
+    assert_eq!(map_variables["target"].kind, "str");
+    assert_eq!(map_variables["owner"].value, "'ops'");
+    assert_eq!(map_variables["agent.harness"].value, "'claude'");
+    assert_eq!(
+        map_variables["check"].value,
+        "ShResult(ok=True, out='ok\\n', code=0)"
+    );
+    assert_eq!(map_variables["check"].kind, "ShResult");
     assert_eq!(map_variables["memory"].kind, "memory");
     let agent: AgentContext = round_trip(&exchange(
         &machine,
@@ -156,9 +171,9 @@ fn every_request_reads_and_writes_back_as_its_type() {
             .map(|part| (part.evaluate_name.as_str(), part.value.as_str()))
             .collect::<Vec<_>>(),
         [
-            ("check.ok", "yes"),
-            ("check.out", "\"ok\\n\""),
-            ("check.code", "\"0\"")
+            ("check.ok", "True"),
+            ("check.out", "'ok\\n'"),
+            ("check.code", "0")
         ]
     );
     let evaluated: EvaluateBody = round_trip(&exchange(
@@ -166,12 +181,17 @@ fn every_request_reads_and_writes_back_as_its_type() {
         Command::Evaluate,
         json!({"expression": "target", "frameId": trace.list_stack_frames[0].id}),
     ));
-    assert_eq!(evaluated.value, json!({"kind": "text", "text": "prod"}));
-    let _: SetVariableBody = round_trip(&exchange(
+    assert_eq!(evaluated.value, json!({"type": "str", "value": "prod"}));
+    assert_eq!(evaluated.kind, "str");
+    let set: SetVariableBody = round_trip(&exchange(
         &machine,
         Command::SetVariable,
-        json!({"name": "version", "value": "2.5"}),
+        json!({"name": "version", "value": "{'v': 2.5}"}),
     ));
+    assert_eq!(
+        (set.value.as_str(), set.kind.as_str()),
+        ("{'v': 2.5}", "dict")
+    );
     let _: SourceBody = round_trip(&exchange(&machine, Command::Source, json!({})));
     let inspected: InspectBody = round_trip(&exchange(&machine, Command::Inspect, Json::Null));
     assert_eq!(inspected.run.run_id, run);

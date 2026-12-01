@@ -121,12 +121,16 @@ pub enum Command {
         #[arg(long)]
         file: Option<PathBuf>,
     },
-    /// Show a variable, a global, or `prompt`, `error`, `subject`, `agent.model`, `agent.harness`.
+    /// Show the value of a Python expression where the run is, with its type: a variable, a
+    /// global, `prompt`, `error`, `subject`, `agent.model`, or any expression over them, as
+    /// `check.out`, `issues[0]`, `len(files) + 1` or `counts["a"]`.
     Print {
         /// The agent.
         agent: String,
-        /// The name; a part as `check.out` or `issues[0]`.
-        name: String,
+        /// The expression; words after the agent are joined by spaces, so it may be left unquoted
+        /// where the shell leaves it whole; after `--` when it starts with `-`.
+        #[arg(required = true, num_args = 1.., value_name = "EXPRESSION")]
+        list_words: Vec<String>,
         /// Read it in this job's subagent.
         #[arg(long)]
         job: Option<String>,
@@ -145,23 +149,27 @@ pub enum Command {
         /// The agent.
         agent: String,
     },
-    /// Give a variable of the innermost task a value: JSON (`"2.4.1"`, `["a"]`) or bare text.
+    /// Give a variable of the innermost task a value, written as a Python literal: `'2.4.1'`,
+    /// `3`, `['a', 'b']`, `{'a': 1}`, `True`, `None`.
     Set {
         /// The agent.
         agent: String,
         /// The variable.
         name: String,
-        /// Its value.
+        /// Its value, a Python literal.
+        #[arg(allow_hyphen_values = true)]
         value: String,
         /// Set it in this job's subagent.
         #[arg(long)]
         job: Option<String>,
     },
-    /// Answer the question the run waits on, in the agent's place: `true`, `["a", "b"]`, `"text"`.
+    /// Answer the question the run waits on, in the agent's place, as JSON: `true` for a judgement,
+    /// `["a", "b"]` for a list, `"text"` for a text or a choice (one of its options), a window's
+    /// number for a window, `[1, 3]` for windows, `null` for none.
     Answer {
         /// The agent.
         agent: String,
-        /// The answer, as JSON; `yes` and `no` as true and false.
+        /// The answer, as JSON; `yes` and `no` as true and false, other text not JSON as a string.
         value: String,
         /// Why.
         #[arg(long)]
@@ -241,11 +249,13 @@ pub struct StartArgs {
     #[arg(long)]
     pub no_stop_on_entry: bool,
     /// A value, as text, for a parameter of the task the cookbook's program starts, as
-    /// `NAME=VALUE`; repeatable, one for each parameter.
+    /// `NAME=VALUE`, parsed by the parameter's annotation (`int`, `bool` from true or false, JSON
+    /// for a list or a dict); repeatable, one for each parameter.
     #[arg(long = "arg", value_name = "NAME=VALUE")]
     pub list_args: Vec<String>,
-    /// The values for the start task's parameters as a JSON object, each a string, an array of
-    /// strings or a boolean; an `--arg` for the same name wins.
+    /// The values for the start task's parameters as a JSON object: a string as it is, any other
+    /// value as its JSON text, each parsed by its parameter's annotation; an `--arg` for the same
+    /// name wins.
     #[arg(long = "args", value_name = "JSON")]
     pub args_json: Option<String>,
     /// The run's prompt, the words its program reads as `prompt`; the session's first prompt when
@@ -305,13 +315,14 @@ pub struct ForkArgs {
     /// The event to fork at: an answer to replace, or the point after which to change a variable.
     #[arg(long)]
     pub seq: u64,
-    /// The new answer, as JSON: `true`, `["a", "b"]`, `"text"`.
+    /// The new answer, as JSON, as `answer` takes it: `true`, `["a", "b"]`, `"text"` (a text or a
+    /// choice), a window's number, `null`.
     #[arg(long, conflicts_with = "set")]
     pub answer: Option<String>,
     /// The new answer's reason.
     #[arg(long, default_value = "")]
     pub why: String,
-    /// A variable to change: `NAME=VALUE`, the value JSON or bare text.
+    /// A variable to change: `NAME=VALUE`, the value a Python literal (`version='9'`).
     #[arg(long)]
     pub set: Option<String>,
     /// The job whose subagent the variable is in.

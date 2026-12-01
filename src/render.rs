@@ -1,6 +1,7 @@
 use runa_rt_core::{
-    AgentContext, AgentEntry, BreakTarget, Breakpoint, Context, Event, EventBody, FrameView, Input,
-    Inspection, Pending, PromptSource, RunDiff, RunStatus, ThreadView, Value,
+    AgentContext, AgentEntry, BreakTarget, Breakpoint, Constant, Context, Event, EventBody,
+    Failure, FrameView, Input, Inspection, Pending, PromptSource, RunDiff, RunStatus, ThreadView,
+    Typed,
 };
 use runa_rt_debug::{
     AnswerBody, BreakpointListBody, EventMapper, EventMessage, EventName, FileLineTexts, ForkBody,
@@ -358,10 +359,15 @@ impl Renderer {
             );
             let _ = writeln!(text, "{}", row.trim_end());
             for (name, value) in &frame.map_variables {
-                let _ = writeln!(text, "{indent}      {name} = {}", Renderer::value(value));
+                let _ = writeln!(text, "{indent}      {}", Renderer::variable(name, value));
             }
             if !frame.error.is_empty() {
-                let _ = writeln!(text, "{indent}      error = {:?}", frame.error);
+                let error = Constant::str(frame.error.as_str());
+                let _ = writeln!(
+                    text,
+                    "{indent}      {}",
+                    Renderer::variable("error", &error)
+                );
             }
         }
         text
@@ -440,16 +446,17 @@ impl Renderer {
                 name: Some(name),
                 value,
                 ..
-            } => format!("{name} = {}", Renderer::value(value)),
+            } => Renderer::variable(name, value),
             EventBody::Branch { holds, .. } => (if *holds {
                 "branch taken"
             } else {
                 "branch not taken"
             })
             .to_string(),
+            EventBody::LoopStarted { value } => format!("loop over {}", Renderer::value(value)),
             EventBody::LoopRound { round: 0, .. } => "loop over".to_string(),
             EventBody::LoopRound { round, item, .. } => match item {
-                Some(item) => format!("round {round}: {item}"),
+                Some(item) => format!("round {round}: {}", Renderer::value(item)),
                 None => format!("round {round}"),
             },
             EventBody::FramePushed { name, .. } => format!("enter {name}"),
@@ -461,6 +468,22 @@ impl Renderer {
             EventBody::Warned { text } => format!("warning: {}", Renderer::clipped(text)),
             EventBody::RuntimeError { message } => format!("error: {}", Renderer::clipped(message)),
             EventBody::RunFailed { error } => format!("gave up: {}", Renderer::clipped(error)),
+            EventBody::Printed { text } => format!("print: {}", Renderer::clipped(text)),
+            EventBody::Raised { failure } => format!("raised {}", Renderer::failure(failure)),
+            EventBody::Caught { .. } => "caught".to_string(),
+            EventBody::DeferFailed { failure, .. } => {
+                format!("a defer failed: {}", Renderer::failure(failure))
+            }
+            EventBody::JobDone {
+                job,
+                failure: Some(failure),
+                ..
+            } => format!("job {job} failed: {}", Renderer::failure(failure)),
+            EventBody::JobDone {
+                job,
+                result: Some(result),
+                ..
+            } => format!("job {job} done: {}", Renderer::value(result)),
             _ => serde_json::to_value(event)
                 .ok()
                 .and_then(|json| json["kind"].as_str().map(|kind| kind.replace('_', " ")))
@@ -532,7 +555,7 @@ impl Renderer {
             text.push_str(&Renderer::thread(thread, &source));
         }
         for (name, value) in &context.map_globals {
-            let _ = writeln!(text, "global {name} = {}", Renderer::value(value));
+            let _ = writeln!(text, "global {}", Renderer::variable(name, value));
         }
         if !context.list_told.is_empty() {
             text.push_str("told:\n");
@@ -817,7 +840,7 @@ impl Renderer {
             text.push_str("variables that end up different:\n");
         }
         for variable in &diff.list_variables {
-            let shown = |value: &Option<Value>| {
+            let shown = |value: &Option<Constant>| {
                 value
                     .as_ref()
                     .map_or_else(|| "unset".to_string(), Renderer::value)
@@ -856,9 +879,33 @@ impl Renderer {
         }
     }
 
-    /// A value as shown.
-    pub fn value(value: &Value) -> String {
+    /// A value as shown: as Python's `repr()` writes it, cut to a line.
+    pub fn value(value: &Constant) -> String {
         Renderer::clipped(&Variable::shown_value(value))
+    }
+
+    /// A named value with its Python type, as an annotated assignment writes it:
+    /// `files: list = ['a.rs']`.
+    pub fn variable(name: &str, value: &Constant) -> String {
+        Renderer::typed(name, Typed::type_name(value), &Variable::shown_value(value))
+    }
+
+    /// A value the run showed, with the type it named, as `print` and `set` show it.
+    pub fn typed(name: &str, kind: &str, shown: &str) -> String {
+        if kind.is_empty() {
+            format!("{name} = {}", Renderer::clipped(shown))
+        } else {
+            format!("{name}: {kind} = {}", Renderer::clipped(shown))
+        }
+    }
+
+    /// A failure as Python names it: its kind, then its message.
+    pub fn failure(failure: &Failure) -> String {
+        format!(
+            "{}: {}",
+            Renderer::name_of(&failure.kind),
+            Renderer::clipped(&failure.message)
+        )
     }
 
     /// How many lines `list` shows before the line it is about.

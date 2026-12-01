@@ -9,7 +9,14 @@ use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-const RELEASE: &str = "task release\n  let version = \"2.4\"\n  do \"Cut tmp-release and build it.\"\n  if ask \"Do the tests pass?\"\n    do \"Tag version {version}.\"\nstart release\n";
+const RELEASE: &str = r#"from runa import Ask, Do, Start
+def release():
+    version = "2.4"
+    Do("Cut tmp-release and build it.")
+    if Ask("Do the tests pass?"):
+        Do(f"Tag version {version}.")
+Start(release)
+"#;
 
 const TOKEN: &str = "secret-token-7f3a";
 
@@ -33,8 +40,8 @@ fn commands_go_over_the_debug_socket_when_a_server_listens() {
     let socket = listening["socket"].as_str().unwrap().to_string();
     assert!(socket.starts_with(machine.state().join("debug").to_str().unwrap()));
     assert_eq!(
-        machine.gdb_ok(&["break", "s1", "4"]),
-        "Breakpoint 1 at line 4:\n     4    if ask \"Do the tests pass?\"\n"
+        machine.gdb_ok(&["break", "s1", "5"]),
+        "Breakpoint 1 at line 5:\n     5      if Ask(\"Do the tests pass?\"):\n"
     );
     assert!(server.wait().unwrap().success(), "the server served once");
     assert!(!std::path::Path::new(&socket).exists());
@@ -189,15 +196,15 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
     let roost = Mutex::new(Roost::default());
     std::thread::scope(|scope| {
         scope.spawn(|| serve_roost(&listener, &elsewhere, &roost));
-        let set = machine.gdb_ok(&["break", "ship", "4"]);
+        let set = machine.gdb_ok(&["break", "ship", "5"]);
         assert_eq!(
             set,
-            "Breakpoint 1 at line 4:\n     4    if ask \"Do the tests pass?\"\n"
+            "Breakpoint 1 at line 5:\n     5      if Ask(\"Do the tests pass?\"):\n"
         );
         elsewhere.stop("s1");
         elsewhere.stop("s1");
         let inspected = machine.gdb_ok(&["inspect", "ship"]);
-        assert_has(&inspected, "stopped at line 4 (breakpoint 1)");
+        assert_has(&inspected, "stopped at line 5 (breakpoint 1)");
         let continued = machine.gdb_json(&["continue", "ship"]);
         assert!(
             continued["body"]["instruction"]["text"]
@@ -261,7 +268,7 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             "--arg",
             "notes=a=b",
             "--args",
-            r#"{"files": ["a", "b"], "signed": true, "version": "2.3"}"#,
+            r#"{"files": ["a", "b"], "signed": true, "count": 3, "version": "2.3"}"#,
             "--prompt",
             "Ship 2.4 tonight.",
         ]);
@@ -284,11 +291,11 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
             "--cwd",
             "/src/app",
             "--args",
-            r#"{"version": 2}"#,
+            r#"["2.4"]"#,
         ]);
         assert_eq!(
             wrong.stderr,
-            "runa-gdb: --args gives version a value that is not a string, an array of strings or a boolean\n"
+            "runa-gdb: --args is a JSON object mapping each parameter to its value\n"
         );
         let bad = machine.gdb(&["break", "ship", "99"]);
         assert_eq!(bad.stderr, "runa-gdb: no statement is on line 99\n");
@@ -324,7 +331,7 @@ fn commands_reach_a_run_on_another_machine_through_roost() {
                     "options": {"cwd": "/src/app", "harness": "claude", "cookbook": "release",
                                 "debug": true, "name": "ship", "stop_on_entry": false,
                                 "args": {"version": "2.4", "notes": "a=b",
-                                         "files": ["a", "b"], "signed": true},
+                                         "files": ["a", "b"], "signed": true, "count": 3},
                                 "prompt": "Ship 2.4 tonight."}}),
         ]
     );
