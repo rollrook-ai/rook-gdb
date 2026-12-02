@@ -622,8 +622,8 @@ dependencies = [
 
 [[package]]
 name = "runa-bin"
-version = "0.3.0"
-source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=9ac6cbf#9ac6cbf95530346d54e167ce78a014cc7cfd57dd"
+version = "0.4.0"
+source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=607be79#607be795e177585606999da86f7435d0e9819996"
 dependencies = [
  "serde",
  "serde_json",
@@ -632,8 +632,8 @@ dependencies = [
 
 [[package]]
 name = "runa-cc"
-version = "0.3.0"
-source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=9ac6cbf#9ac6cbf95530346d54e167ce78a014cc7cfd57dd"
+version = "0.4.0"
+source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=607be79#607be795e177585606999da86f7435d0e9819996"
 dependencies = [
  "runa-bin",
  "runa-eval",
@@ -647,8 +647,8 @@ dependencies = [
 
 [[package]]
 name = "runa-eval"
-version = "0.3.0"
-source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=9ac6cbf#9ac6cbf95530346d54e167ce78a014cc7cfd57dd"
+version = "0.4.0"
+source = "git+https://github.com/rollrook-ai/runa-cc.git?rev=607be79#607be795e177585606999da86f7435d0e9819996"
 dependencies = [
  "runa-bin",
  "serde",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "runa-gdb"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "native-tls",
@@ -675,8 +675,8 @@ dependencies = [
 
 [[package]]
 name = "runa-rt-core"
-version = "0.6.0"
-source = "git+https://github.com/rollrook-ai/runa-rt.git?rev=0525295#05252950b6f2cfe862d0168b97b9653c7acf85ab"
+version = "0.7.0"
+source = "git+https://github.com/rollrook-ai/runa-rt.git?rev=517b61b#517b61b430d12362d156da749b12a4c31d020f7c"
 dependencies = [
  "runa-bin",
  "runa-eval",
@@ -687,8 +687,8 @@ dependencies = [
 
 [[package]]
 name = "runa-rt-debug"
-version = "0.6.0"
-source = "git+https://github.com/rollrook-ai/runa-rt.git?rev=0525295#05252950b6f2cfe862d0168b97b9653c7acf85ab"
+version = "0.7.0"
+source = "git+https://github.com/rollrook-ai/runa-rt.git?rev=517b61b#517b61b430d12362d156da749b12a4c31d020f7c"
 dependencies = [
  "runa-bin",
  "runa-rt-core",

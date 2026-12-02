@@ -90,6 +90,10 @@ impl<'a> SourceView<'a> {
 impl Renderer {
     /// How many of the run's latest events `inspect` shows.
     pub const RENDER_TRACE_SHOWN: usize = 12;
+    const MILLIS_PER_SECOND: u64 = 1000;
+    const SECONDS_PER_MINUTE: u64 = 60;
+    const SECONDS_PER_HOUR: u64 = 3600;
+    const SECONDS_PER_DAY: u64 = 86_400;
     /// How much of a long text a line shows.
     pub const RENDER_TEXT_MAX: usize = 160;
     /// How many lines of a tool call or result the agent's conversation shows.
@@ -417,7 +421,29 @@ impl Renderer {
                     source.place(file.as_deref(), *line)
                 )
             }
+            Pending::Sleep {
+                until_ms,
+                line,
+                file,
+            } => {
+                format!(
+                    "the clock, until {}, {}",
+                    Renderer::clock_time(*until_ms),
+                    source.place(file.as_deref(), *line)
+                )
+            }
         }
+    }
+
+    /// A time in milliseconds since the Unix epoch, as UTC hours, minutes and seconds.
+    fn clock_time(at_ms: u64) -> String {
+        let seconds_of_day = (at_ms / Renderer::MILLIS_PER_SECOND) % Renderer::SECONDS_PER_DAY;
+        format!(
+            "{:02}:{:02}:{:02} UTC",
+            seconds_of_day / Renderer::SECONDS_PER_HOUR,
+            seconds_of_day % Renderer::SECONDS_PER_HOUR / Renderer::SECONDS_PER_MINUTE,
+            seconds_of_day % Renderer::SECONDS_PER_MINUTE
+        )
     }
 
     /// One event of the log, in a few words.
@@ -874,7 +900,11 @@ impl Renderer {
             RunStatus::Running => "running".to_string(),
             RunStatus::Waiting => "waiting on the agent".to_string(),
             RunStatus::Paused => "stopped".to_string(),
+            RunStatus::Sleeping { until_ms } => {
+                format!("sleeping until {}", Renderer::clock_time(*until_ms))
+            }
             RunStatus::Done => "done".to_string(),
+            RunStatus::Stopped => "stopped from outside".to_string(),
             RunStatus::Failed { error } => format!("failed: {error}"),
         }
     }
